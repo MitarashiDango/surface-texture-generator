@@ -3,6 +3,10 @@ package roadcli
 import (
 	"bytes"
 	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,9 +15,12 @@ import (
 	"testing"
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/road"
+	"github.com/MitarashiDango/surface-texture-generator/internal/road/preset"
 )
 
 const minimalConfig = `{"schemaVersion": 1, "lanes": [{}], "lines": [{}, {}]}`
+
+const smallRoadConfig = `{"schemaVersion": 1, "tileLengthMeters": 0.5, "lanes": [{"widthMeters": 0.5}], "lines": [{}, {}]}`
 
 type outcome struct {
 	exitCode int
@@ -255,42 +262,278 @@ func TestGenerateChecksTheConfigBeforeExistingFiles(t *testing.T) {
 	assertFailure(t, "unsupported schema version with an existing file", got, 2, "schemaVersion")
 }
 
-func TestGenerateStopsAfterValidationUntilMapGenerationIsImplemented(t *testing.T) {
-	configPath := writeConfig(t, minimalConfig)
+const (
+	rgb8Bit  = "8-bit RGB"
+	rgba8Bit = "8-bit RGBA"
+)
 
-	t.Run("output directory does not exist", func(t *testing.T) {
-		outDir := filepath.Join(t.TempDir(), "new", "out")
+func readPNG(t *testing.T, path string) image.Image {
+	t.Helper()
+	file, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	decoded, err := png.Decode(file)
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return decoded
+}
 
-		got := run("", "generate", "--config", configPath, "--out-dir", outDir)
+func formatOf(m image.Image) string {
+	names := map[color.Model]string{color.RGBAModel: rgb8Bit, color.NRGBAModel: rgba8Bit}
+	return fmt.Sprintf("%d x %d, %s", m.Bounds().Dx(), m.Bounds().Dy(), names[m.ColorModel()])
+}
 
-		assertFailure(t, "valid input", got, 1, "generate")
-	})
+func fileNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := make([]string, len(entries))
+	for i, entry := range entries {
+		names[i] = entry.Name()
+	}
+	return names
+}
 
-	t.Run("existing file of a map that is not requested", func(t *testing.T) {
-		outDir := t.TempDir()
-		writeFile(t, filepath.Join(outDir, "road_occlusionRoughnessMetallic.png"), "not requested")
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(content)
+}
 
-		got := run("", "generate", "--config", configPath, "--out-dir", outDir)
+func TestGenerateWritesTheDefaultMapsAndPrintsTheResult(t *testing.T) {
+	configPath := writeConfig(t, smallRoadConfig)
+	outDir := filepath.Join(t.TempDir(), "new", "out")
 
-		assertFailure(t, "valid input", got, 1, "generate")
-	})
+	got := run("", "generate", "--config", configPath, "--out-dir", outDir, "--width", "48", "--height", "20")
 
-	t.Run("name prefix that equals a help flag, given in the = form", func(t *testing.T) {
-		got := run("", "generate", "--config", configPath, "--out-dir", t.TempDir(), "--name-prefix=--help")
+	if got.exitCode != 0 || got.stderr != "" {
+		t.Fatalf("exit code %d, stderr %q; want success", got.exitCode, got.stderr)
+	}
+	pathOf := func(name string) string { return filepath.ToSlash(filepath.Join(outDir, name)) }
+	result := decodeJSON(t, got.stdout).(map[string]any)
+	wantFiles := map[string]any{
+		"albedo":             pathOf("road_albedo.png"),
+		"normal":             pathOf("road_normal.png"),
+		"metallicSmoothness": pathOf("road_metallicSmoothness.png"),
+		"ao":                 pathOf("road_ao.png"),
+	}
+	if !reflect.DeepEqual(result["files"], wantFiles) || result["width"] != 48.0 || result["height"] != 20.0 ||
+		result["roadWidthMeters"] != 2.0 || result["normalFormat"] != "opengl" {
+		t.Errorf("result = %v; want 48 x 20 maps of a 2 m wide road in the OpenGL format at %v", result, wantFiles)
+	}
 
-		assertFailure(t, "valid input", got, 1, "generate")
-	})
-
-	t.Run("existing files with overwrite", func(t *testing.T) {
-		outDir := t.TempDir()
-		albedoPath := filepath.Join(outDir, "road_albedo.png")
-		writeFile(t, albedoPath, "existing albedo")
-
-		got := run("", "generate", "--config", configPath, "--out-dir", outDir, "--overwrite")
-
-		assertFailure(t, "valid input", got, 1, "generate")
-		if content, err := os.ReadFile(albedoPath); err != nil || string(content) != "existing albedo" {
-			t.Errorf("the existing file was changed: %q, %v", content, err)
+	wantFormats := map[string]string{
+		"road_albedo.png":             "48 x 20, " + rgb8Bit,
+		"road_normal.png":             "48 x 20, " + rgb8Bit,
+		"road_metallicSmoothness.png": "48 x 20, " + rgba8Bit,
+		"road_ao.png":                 "48 x 20, " + rgb8Bit,
+	}
+	if names := fileNames(t, outDir); len(names) != len(wantFormats) {
+		t.Errorf("files in the output directory = %v; want the 4 default maps", names)
+	}
+	for name, want := range wantFormats {
+		if format := formatOf(readPNG(t, filepath.Join(outDir, name))); format != want {
+			t.Errorf("%s: %s; want %s", name, format, want)
 		}
-	})
+	}
+}
+
+func TestGenerateStoresTheChannelsOfEachMapInItsFile(t *testing.T) {
+	configPath := writeConfig(t, smallRoadConfig)
+	outDir := t.TempDir()
+
+	got := run("", "generate", "--config", configPath, "--out-dir", outDir, "--width", "16", "--height", "16",
+		"--maps", "albedo,normal,metallic-smoothness,ao,occlusion-roughness-metallic")
+
+	if got.exitCode != 0 || got.stderr != "" {
+		t.Fatalf("exit code %d, stderr %q; want success", got.exitCode, got.stderr)
+	}
+	tests := []struct {
+		file            string
+		lowest, highest color.NRGBA
+	}{
+		{"road_albedo.png", color.NRGBA{R: 30, G: 28, B: 24, A: 255}, color.NRGBA{R: 120, G: 118, B: 114, A: 255}},
+		{"road_normal.png", color.NRGBA{R: 60, G: 60, B: 200, A: 255}, color.NRGBA{R: 195, G: 195, B: 255, A: 255}},
+		{"road_metallicSmoothness.png", color.NRGBA{R: 0, G: 0, B: 0, A: 33}, color.NRGBA{R: 0, G: 0, B: 0, A: 47}},
+		{"road_ao.png", color.NRGBA{R: 246, G: 246, B: 246, A: 255}, color.NRGBA{R: 250, G: 250, B: 250, A: 255}},
+		{"road_occlusionRoughnessMetallic.png", color.NRGBA{R: 246, G: 208, B: 0, A: 255}, color.NRGBA{R: 250, G: 222, B: 0, A: 255}},
+	}
+	for _, test := range tests {
+		const insideTheLane = 8
+		pixel := color.NRGBAModel.Convert(readPNG(t, filepath.Join(outDir, test.file)).At(insideTheLane, insideTheLane)).(color.NRGBA)
+
+		if !componentsBetween(pixel, test.lowest, test.highest) {
+			t.Errorf("%s: pixel in the lane = %v; want every component from %v to %v", test.file, pixel, test.lowest, test.highest)
+		}
+	}
+}
+
+func componentsBetween(pixel, lowest, highest color.NRGBA) bool {
+	return lowest.R <= pixel.R && pixel.R <= highest.R &&
+		lowest.G <= pixel.G && pixel.G <= highest.G &&
+		lowest.B <= pixel.B && pixel.B <= highest.B &&
+		lowest.A <= pixel.A && pixel.A <= highest.A
+}
+
+func TestGenerateWritesOnlyTheRequestedMaps(t *testing.T) {
+	configPath := writeConfig(t, smallRoadConfig)
+	outDir := t.TempDir()
+
+	got := run("", "generate", "--config", configPath, "--out-dir", outDir, "--width", "16", "--height", "16",
+		"--maps", "occlusion-roughness-metallic")
+
+	if got.exitCode != 0 || got.stderr != "" {
+		t.Fatalf("exit code %d, stderr %q; want success", got.exitCode, got.stderr)
+	}
+	result := decodeJSON(t, got.stdout).(map[string]any)
+	wantFiles := map[string]any{
+		"occlusionRoughnessMetallic": filepath.ToSlash(filepath.Join(outDir, "road_occlusionRoughnessMetallic.png")),
+	}
+	if _, hasNormalFormat := result["normalFormat"]; hasNormalFormat || !reflect.DeepEqual(result["files"], wantFiles) {
+		t.Errorf("result = %v; want only %v and no normalFormat", result, wantFiles)
+	}
+	if names := fileNames(t, outDir); !reflect.DeepEqual(names, []string{"road_occlusionRoughnessMetallic.png"}) {
+		t.Errorf("files in the output directory = %v; want only the requested map", names)
+	}
+	want := "16 x 16, " + rgb8Bit
+	if format := formatOf(readPNG(t, filepath.Join(outDir, "road_occlusionRoughnessMetallic.png"))); format != want {
+		t.Errorf("%s; want %s", format, want)
+	}
+}
+
+func TestGenerateNamesTheFilesWithTheNamePrefix(t *testing.T) {
+	configPath := writeConfig(t, smallRoadConfig)
+	tests := []struct {
+		name     string
+		argument []string
+		wantFile string
+	}{
+		{"prefix as a separate argument", []string{"--name-prefix", "asphalt_01"}, "asphalt_01_albedo.png"},
+		{"prefix that equals a help flag, given in the = form", []string{"--name-prefix=--help"}, "--help_albedo.png"},
+	}
+	for _, test := range tests {
+		outDir := t.TempDir()
+		args := append([]string{"generate", "--config", configPath, "--out-dir", outDir, "--width", "16", "--height", "16", "--maps", "albedo"}, test.argument...)
+
+		got := run("", args...)
+
+		if names := fileNames(t, outDir); got.exitCode != 0 || !reflect.DeepEqual(names, []string{test.wantFile}) {
+			t.Errorf("%s: exit code %d, files %v, stderr %q; want success and %s", test.name, got.exitCode, names, got.stderr, test.wantFile)
+		}
+	}
+}
+
+func TestGenerateReplacesExistingFilesWithOverwrite(t *testing.T) {
+	configPath := writeConfig(t, smallRoadConfig)
+	outDir := t.TempDir()
+	albedoPath := filepath.Join(outDir, "road_albedo.png")
+	writeFile(t, albedoPath, "existing albedo")
+
+	got := run("", "generate", "--config", configPath, "--out-dir", outDir, "--width", "16", "--height", "16", "--maps", "albedo", "--overwrite")
+
+	if got.exitCode != 0 || got.stderr != "" {
+		t.Fatalf("exit code %d, stderr %q; want success", got.exitCode, got.stderr)
+	}
+	want := "16 x 16, " + rgb8Bit
+	if format := formatOf(readPNG(t, albedoPath)); format != want {
+		t.Errorf("%s; want %s", format, want)
+	}
+}
+
+func TestGenerateKeepsAnExistingFileOfAMapThatIsNotRequested(t *testing.T) {
+	configPath := writeConfig(t, smallRoadConfig)
+	outDir := t.TempDir()
+	aoPath := filepath.Join(outDir, "road_ao.png")
+	writeFile(t, aoPath, "existing AO")
+
+	got := run("", "generate", "--config", configPath, "--out-dir", outDir, "--width", "16", "--height", "16", "--maps", "albedo")
+
+	if content := readFile(t, aoPath); got.exitCode != 0 || content != "existing AO" {
+		t.Errorf("exit code %d, stderr %q, AO file %q; want success and an unchanged AO file", got.exitCode, got.stderr, content)
+	}
+}
+
+func TestGenerateWritesTheSameFilesForTheSameInput(t *testing.T) {
+	configPath := writeConfig(t, smallRoadConfig)
+	firstDir, secondDir := t.TempDir(), t.TempDir()
+	const allMaps = "albedo,normal,metallic-smoothness,ao,occlusion-roughness-metallic"
+
+	first := run("", "generate", "--config", configPath, "--out-dir", firstDir, "--width", "32", "--height", "32", "--maps", allMaps)
+	second := run("", "generate", "--config", configPath, "--out-dir", secondDir, "--width", "32", "--height", "32", "--maps", allMaps)
+
+	if first.exitCode != 0 || second.exitCode != 0 {
+		t.Fatalf("exit codes %d and %d, stderr %q and %q; want success", first.exitCode, second.exitCode, first.stderr, second.stderr)
+	}
+	for _, name := range fileNames(t, firstDir) {
+		if readFile(t, filepath.Join(firstDir, name)) != readFile(t, filepath.Join(secondDir, name)) {
+			t.Errorf("%s differs between two runs with the same input", name)
+		}
+	}
+}
+
+func TestGenerateChangesThePatternWithTheSeed(t *testing.T) {
+	firstDir, secondDir := t.TempDir(), t.TempDir()
+	const firstSeed = `{"schemaVersion": 1, "seed": 1, "tileLengthMeters": 0.5, "lanes": [{"widthMeters": 0.5}], "lines": [{}, {}]}`
+	const secondSeed = `{"schemaVersion": 1, "seed": 2, "tileLengthMeters": 0.5, "lanes": [{"widthMeters": 0.5}], "lines": [{}, {}]}`
+
+	first := run(firstSeed, "generate", "--config", "-", "--out-dir", firstDir, "--width", "32", "--height", "32")
+	second := run(secondSeed, "generate", "--config", "-", "--out-dir", secondDir, "--width", "32", "--height", "32")
+
+	if first.exitCode != 0 || second.exitCode != 0 {
+		t.Fatalf("exit codes %d and %d, stderr %q and %q; want success", first.exitCode, second.exitCode, first.stderr, second.stderr)
+	}
+	for _, name := range fileNames(t, firstDir) {
+		if readFile(t, filepath.Join(firstDir, name)) == readFile(t, filepath.Join(secondDir, name)) {
+			t.Errorf("%s is the same for two seeds", name)
+		}
+	}
+}
+
+func TestGenerateWritesTheNormalMapInTheRequestedFormat(t *testing.T) {
+	configPath := writeConfig(t, smallRoadConfig)
+	openGLDir, directXDir := t.TempDir(), t.TempDir()
+
+	openGL := run("", "generate", "--config", configPath, "--out-dir", openGLDir, "--width", "32", "--height", "32", "--maps", "normal")
+	directX := run("", "generate", "--config", configPath, "--out-dir", directXDir, "--width", "32", "--height", "32", "--maps", "normal",
+		"--normal-format", "directx")
+
+	if openGL.exitCode != 0 || directX.exitCode != 0 {
+		t.Fatalf("exit codes %d and %d, stderr %q and %q; want success", openGL.exitCode, directX.exitCode, openGL.stderr, directX.stderr)
+	}
+	if format := decodeJSON(t, directX.stdout).(map[string]any)["normalFormat"]; format != "directx" {
+		t.Errorf("normalFormat = %v; want directx", format)
+	}
+	if readFile(t, filepath.Join(openGLDir, "road_normal.png")) == readFile(t, filepath.Join(directXDir, "road_normal.png")) {
+		t.Error("the normal map is the same in both formats")
+	}
+}
+
+func TestGenerateFailsWithCode1ForFeaturesThatAreNotImplementedYet(t *testing.T) {
+	config, _ := preset.Get("mountain-no-overtaking")
+	outDir := filepath.Join(t.TempDir(), "out")
+
+	got := run(string(config), "generate", "--config", "-", "--out-dir", outDir)
+
+	assertFailure(t, "preset with lane lines", got, 1, "generate")
+	if _, err := os.Stat(outDir); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the output directory was created: %v", err)
+	}
+}
+
+func TestGenerateFailsWithCode1WhenTheOutputDirectoryCannotBeCreated(t *testing.T) {
+	configPath := writeConfig(t, smallRoadConfig)
+	notADirectory := filepath.Join(t.TempDir(), "file")
+	writeFile(t, notADirectory, "a regular file")
+
+	got := run("", "generate", "--config", configPath, "--out-dir", notADirectory, "--width", "16", "--height", "16")
+
+	assertFailure(t, "output directory that is a file", got, 1, "--out-dir")
 }

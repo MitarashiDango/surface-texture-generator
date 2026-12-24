@@ -19,7 +19,23 @@ func Parse(data []byte, baseDir string) (Config, []configjson.Problem) {
 	if root != nil {
 		config = parseRoot(root, baseDir)
 	}
-	return config, doc.Finish()
+	problems := doc.Finish()
+	if len(problems) == 0 {
+		problems = areaProblems(config)
+	}
+	return config, problems
+}
+
+func areaProblems(config Config) []configjson.Problem {
+	area := ResolveLayout(config).RoadWidthMeters * config.TileLengthMeters
+	if area <= surface.MaxAreaSquareMeters {
+		return nil
+	}
+	return []configjson.Problem{{
+		Path: "tileLengthMeters",
+		Message: fmt.Sprintf("the road area (road width x tile length) must be at most %d square meters, but is %s",
+			surface.MaxAreaSquareMeters, strconv.FormatFloat(area, 'g', 6, 64)),
+	}}
 }
 
 func parseRoot(root *configjson.Object, baseDir string) Config {

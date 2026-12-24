@@ -99,6 +99,7 @@ func TestParseGenerateOptionsReportsProblems(t *testing.T) {
 		{"empty name prefix", required("--name-prefix", ""), []string{"--name-prefix"}},
 		{"name prefix with a slash", required("--name-prefix", "sub/road"), []string{"--name-prefix"}},
 		{"name prefix with a backslash", required("--name-prefix", `sub\road`), []string{"--name-prefix"}},
+		{"name prefix with a colon", required("--name-prefix", "road:1"), []string{"--name-prefix"}},
 		{"width below the range", required("--width", "15"), []string{"--width"}},
 		{"width above the range", required("--width", "8193"), []string{"--width"}},
 		{"width is not an integer", required("--width", "512.5"), []string{"--width"}},

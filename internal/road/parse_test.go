@@ -232,6 +232,16 @@ func TestParseAcceptsSeedAtTheUpperBound(t *testing.T) {
 	}
 }
 
+func TestParseAcceptsRoadAreaAtTheUpperBound(t *testing.T) {
+	const fourMetersByFiveHundredMeters = `{"schemaVersion": 1, "tileLengthMeters": 500, "leftShoulder": {"widthMeters": 0}, "rightShoulder": {"widthMeters": 0}, "lanes": [{"widthMeters": 4}], "lines": [{}, {}]}`
+
+	config := parseValid(t, t.TempDir(), fourMetersByFiveHundredMeters)
+
+	if area := road.ResolveLayout(config).RoadWidthMeters * config.TileLengthMeters; area != 2000 {
+		t.Errorf("road area = %v m2; want 2000", area)
+	}
+}
+
 func TestParseIgnoresFieldsThatTheStrokeTypeDoesNotUse(t *testing.T) {
 	config := parseValid(t, t.TempDir(), `{
 		"schemaVersion": 1,
@@ -294,6 +304,8 @@ func TestParseReportsProblems(t *testing.T) {
 		{"unknown top-level field", top(`"extra": 1`), []string{"extra"}},
 		{"tile length of 0", top(`"tileLengthMeters": 0`), []string{"tileLengthMeters"}},
 		{"tile length is a string", top(`"tileLengthMeters": "10"`), []string{"tileLengthMeters"}},
+		{"road area just above the limit", `{"schemaVersion": 1, "tileLengthMeters": 500.1, "leftShoulder": {"widthMeters": 0}, "rightShoulder": {"widthMeters": 0}, "lanes": [{"widthMeters": 4}], "lines": [{}, {}]}`, []string{"tileLengthMeters"}},
+		{"road width beyond the range of numbers", `{"schemaVersion": 1, "lanes": [{"widthMeters": 1e308}, {"widthMeters": 1e308}], "lines": [{}, {}, {}]}`, []string{"tileLengthMeters"}},
 		{"seed above the 32-bit range", top(`"seed": 2147483648`), []string{"seed"}},
 		{"seed below the 32-bit range", top(`"seed": -2147483649`), []string{"seed"}},
 		{"seed is not an integer", top(`"seed": 1.5`), []string{"seed"}},

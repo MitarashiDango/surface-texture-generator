@@ -86,8 +86,8 @@ func parseGenerateOptions(args []string) (options generateOptions, problems []ar
 	if options.outDir == "" {
 		add("--out-dir", "is required")
 	}
-	if options.namePrefix == "" || strings.ContainsAny(options.namePrefix, `/\`) {
-		add("--name-prefix", `must not be empty and must not contain "/" or "\"`)
+	if options.namePrefix == "" || strings.ContainsAny(options.namePrefix, `/\:`) {
+		add("--name-prefix", `must not be empty and must not contain "/", "\" or ":"`)
 	}
 
 	var ok bool

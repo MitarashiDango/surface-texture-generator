@@ -1,13 +1,15 @@
 package roadcli
 
 import (
-	"errors"
 	"fmt"
+	"image"
 	"io"
 	"os"
 	"path/filepath"
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/road"
+	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
+	"github.com/MitarashiDango/surface-texture-generator/internal/texmap"
 )
 
 func runGenerate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
@@ -56,11 +58,47 @@ func runGenerate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	layout := road.ResolveLayout(config)
-	if err := renderMaps(config, layout, options, files); err != nil {
+	channels, err := road.Render(config, layout, options.width, options.height)
+	if err != nil {
 		reportError(stderr, "generate", err.Error())
 		return exitRuntime
 	}
+	if err := writeMaps(channels, options, outDir, files); err != nil {
+		reportError(stderr, "--out-dir", err.Error())
+		return exitRuntime
+	}
 	return writeJSON(stdout, stderr, newResult(config, layout, options, files))
+}
+
+func writeMaps(channels surface.Channels, options generateOptions, outDir string, files map[string]string) error {
+	if err := os.MkdirAll(outDir, 0o755); err != nil {
+		return err
+	}
+	for _, kind := range options.maps {
+		if err := texmap.WritePNG(files[kind.resultKey], buildMap(kind, channels, options.normalFormat)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func buildMap(kind mapKind, channels surface.Channels, normalFormat string) *image.NRGBA {
+	switch kind {
+	case mapAlbedo:
+		return texmap.Albedo(channels)
+	case mapNormal:
+		if normalFormat == normalFormatDirectX {
+			return texmap.Normal(channels, texmap.NormalDirectX)
+		}
+		return texmap.Normal(channels, texmap.NormalOpenGL)
+	case mapMetallicSmoothness:
+		return texmap.MetallicSmoothness(channels)
+	case mapAO:
+		return texmap.AO(channels)
+	case mapORM:
+		return texmap.OcclusionRoughnessMetallic(channels)
+	}
+	panic("no builder for the map " + kind.name)
 }
 
 func readConfig(path string, stdin io.Reader) (data []byte, baseDir string, err error) {
@@ -84,8 +122,4 @@ func outputFiles(options generateOptions, outDir string) map[string]string {
 		files[kind.resultKey] = filepath.ToSlash(filepath.Join(outDir, options.namePrefix+kind.fileSuffix))
 	}
 	return files
-}
-
-func renderMaps(config road.Config, layout road.Layout, options generateOptions, files map[string]string) error {
-	return errors.New("map generation is not implemented yet")
 }
