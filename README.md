@@ -18,7 +18,7 @@ go build -o bin/ ./cmd/roadtex
 
 ## 使い方
 
-以下は、`bin` ディレクトリーを `PATH` に追加した場合の実行例です。
+以下は `bin` ディレクトリーを `PATH` に追加した場合の実行例です。
 
 ```sh
 roadtex preset list
@@ -28,7 +28,7 @@ roadtex generate --config road.json --out-dir out
 
 設定 JSON の文字コードは UTF-8 です。Windows PowerShell 5.1 の `>` は UTF-16 で書き出すため、2 行目は PowerShell 7 以降またはコマンドプロンプトで実行してください。
 
-引数、設定 JSON、出力画像、結果 JSON の仕様は、[docs/roadtex_spec.md](docs/roadtex_spec.md) を参照してください。
+引数の一覧は `roadtex --help` で確認できます。
 
 ## テスト
 
