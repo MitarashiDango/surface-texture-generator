@@ -3,6 +3,7 @@ package road
 import (
 	"slices"
 
+	"github.com/MitarashiDango/surface-texture-generator/internal/imageio"
 	"github.com/MitarashiDango/surface-texture-generator/internal/srgb"
 	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
 )
@@ -60,13 +61,17 @@ type crossSection struct {
 	paintWearPerTireTrackStrength float64
 }
 
-func newCrossSection(config Config, layout Layout, grid surface.Grid) crossSection {
+func newCrossSection(config Config, layout Layout, grid surface.Grid) (crossSection, *imageio.LoadFailure) {
+	strokes, failure := paintedStrokes(config, layout, grid)
+	if failure != nil {
+		return crossSection{}, failure
+	}
 	return crossSection{
 		areas:                         tintedAreas(config, layout),
-		strokes:                       paintedStrokes(config, layout, grid),
+		strokes:                       strokes,
 		tireTracks:                    tireTracks(config, layout),
 		paintWearPerTireTrackStrength: config.Weathering.TireTrackMarkingWearStrength,
-	}
+	}, nil
 }
 
 func (c crossSection) boundaries() []float64 {
@@ -94,11 +99,10 @@ func (c crossSection) columns(grid surface.Grid) []column {
 
 		from := start
 		for _, to := range append(boundariesInside(boundaries, start, end), end) {
-			middle := (from + to) / 2
 			columns[x].segments = append(columns[x].segments, segment{
 				share:  float32((to - from) / pixelU),
-				tint:   c.tintAt(middle),
-				layers: c.layersAt(middle, tireTracks.strength),
+				tint:   c.tintAt((from + to) / 2),
+				layers: c.layersBetween(from, to, tireTracks.strength),
 			})
 			from = to
 		}
@@ -127,16 +131,21 @@ func (c crossSection) tintAt(meters float64) func(srgb.RGB) srgb.RGB {
 	return untinted
 }
 
-func (c crossSection) layersAt(meters, tireTrackStrength float64) []layer {
+func (c crossSection) layersBetween(startMeters, endMeters, tireTrackStrength float64) []layer {
+	middle := (startMeters + endMeters) / 2
 	var layers []layer
 	for i := range c.strokes {
 		stroke := &c.strokes[i]
-		if stroke.span.StartMeters < meters && meters < stroke.span.EndMeters {
-			layers = append(layers, layer{
-				stroke:       stroke,
-				onEdgeAlongU: stroke.onEdgeAlongU(meters),
-				wear:         float32(min(stroke.wear+tireTrackStrength*c.paintWearPerTireTrackStrength, 1)),
-			})
+		if stroke.span.StartMeters < middle && middle < stroke.span.EndMeters {
+			covering := layer{
+				stroke:          stroke,
+				onEdgeAlongU:    stroke.onEdgeAlongU(middle),
+				wearWithoutMask: float32(stroke.wear + tireTrackStrength*c.paintWearPerTireTrackStrength),
+			}
+			if stroke.wearMask != nil {
+				covering.maskedWearOfRows = stroke.wearMask.wearOfRowsBetween(startMeters, endMeters)
+			}
+			layers = append(layers, covering)
 		}
 	}
 	return layers

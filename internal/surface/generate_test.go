@@ -38,9 +38,9 @@ func flatSurface(brightSpeckAmount, darkSpeckAmount float64) surface.Config {
 
 func generate(t *testing.T, config surface.Config, seed int32, grid surface.Grid) surface.Channels {
 	t.Helper()
-	channels, err := surface.Generate(config, seed, grid)
-	if err != nil {
-		t.Fatal(err)
+	channels, failure := surface.Generate(config, seed, grid)
+	if failure != nil {
+		t.Fatalf("Generate failed at %s: %v", failure.ConfigPath, failure.Cause)
 	}
 	return channels
 }
@@ -406,17 +406,6 @@ func TestHeightContinuesAcrossTheTileBoundaryAlongV(t *testing.T) {
 		if acrossBoundary > 1.5*betweenNeighbors {
 			t.Errorf("%s: the height changes by %v mm across the tile boundary, but by %v mm between neighboring rows", test.name, acrossBoundary, betweenNeighbors)
 		}
-	}
-}
-
-func TestGenerateRejectsImageSourcesUntilTheyAreImplemented(t *testing.T) {
-	config := proceduralSurface()
-	config.Smoothness = surface.Scalar{Source: surface.ScalarImage}
-
-	_, err := surface.Generate(config, seed, tenMillimeterPixels)
-
-	if err == nil {
-		t.Error("Generate accepted an image source; want an error")
 	}
 }
 

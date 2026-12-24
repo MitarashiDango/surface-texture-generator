@@ -58,9 +58,9 @@ func runGenerate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 
 	layout := road.ResolveLayout(config)
-	channels, err := road.Render(config, layout, options.width, options.height)
-	if err != nil {
-		reportError(stderr, "generate", err.Error())
+	channels, unreadable := road.Render(config, layout, options.width, options.height)
+	if unreadable != nil {
+		reportError(stderr, unreadable.ConfigPath, unreadable.Cause.Error())
 		return exitRuntime
 	}
 	if err := writeMaps(channels, options, outDir, files); err != nil {

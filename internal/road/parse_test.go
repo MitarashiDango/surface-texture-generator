@@ -178,7 +178,11 @@ func TestParseReadsEveryField(t *testing.T) {
 						PaintThicknessFactor: 0,
 						WeatheringOverride:   &road.WeatheringOverride{Wear: 1, Fade: 0},
 						WearMask: &road.WearMask{
-							Image:        imageio.Ref{Path: maskPath, Channel: imageio.ChannelA, Invert: true},
+							Image: imageio.Ref{
+								File:    imageio.File{Path: maskPath, ConfigPath: "lines[1].strokes[0].wearMask.image.path"},
+								Channel: imageio.ChannelA,
+								Invert:  true,
+							},
 							Strength:     0.25,
 							LengthMeters: 2.5,
 						},
@@ -198,7 +202,10 @@ func TestParseReadsEveryField(t *testing.T) {
 						WidthMeters:          0,
 						PaintThicknessFactor: 1.0,
 						WearMask: &road.WearMask{
-							Image:        imageio.Ref{Path: maskPath, Channel: imageio.ChannelLuminance},
+							Image: imageio.Ref{
+								File:    imageio.File{Path: maskPath, ConfigPath: "lines[1].strokes[2].wearMask.image.path"},
+								Channel: imageio.ChannelLuminance,
+							},
 							Strength:     1.0,
 							LengthMeters: 12.5,
 						},
@@ -270,7 +277,7 @@ func TestParseKeepsAbsoluteImagePaths(t *testing.T) {
 		"lines": [{"strokes": [{"wearMask": {"image": {"path": "`+filepath.ToSlash(absolute)+`"}}}]}, {}]
 	}`)
 
-	if got := config.Lines[0].Strokes[0].WearMask.Image.Path; got != absolute {
+	if got := config.Lines[0].Strokes[0].WearMask.Image.File.Path; got != absolute {
 		t.Errorf("path = %q; want %q", got, absolute)
 	}
 }

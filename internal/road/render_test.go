@@ -1,6 +1,7 @@
 package road_test
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -49,11 +50,7 @@ func flatGrayRoadWithQuarterMeterShoulders() road.Config {
 
 func render(t *testing.T, config road.Config, widthPixels int) surface.Channels {
 	t.Helper()
-	channels, err := road.Render(config, road.ResolveLayout(config), widthPixels, heightPixels)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return channels
+	return renderRows(t, config, widthPixels, heightPixels)
 }
 
 func assertColumn(t *testing.T, name string, channels surface.Channels, x int, want srgb.RGB) {
@@ -178,24 +175,16 @@ func TestRenderChangesOnlyTheColorWhenTinting(t *testing.T) {
 	}
 }
 
-func TestRenderRejectsWearMasksUntilTheyAreImplemented(t *testing.T) {
-	config := flatGrayRoadWithQuarterMeterShoulders()
-	config.Lines[0].Strokes = []road.Stroke{{Type: road.StrokeSolid, WidthMeters: 0.15, WearMask: &road.WearMask{Strength: 1, LengthMeters: 0.5}}}
-
-	_, err := road.Render(config, road.ResolveLayout(config), widthWithPixelsOnTheBoundaries, heightPixels)
-
-	if err == nil {
-		t.Error("Render succeeded; want an error")
-	}
-}
-
 func TestRenderIgnoresTheWearMaskOfAStrokeThatIsNotDrawn(t *testing.T) {
+	unreadable := wearMask(filepath.Join(t.TempDir(), "missing.png"), 1, 0.5)
 	config := flatGrayRoadWithQuarterMeterShoulders()
-	config.Lines[0].Strokes = []road.Stroke{{Type: road.StrokeNone, WidthMeters: 0.15, WearMask: &road.WearMask{Strength: 1, LengthMeters: 0.5}}}
+	config.Lines[0].Strokes = []road.Stroke{{Type: road.StrokeNone, WidthMeters: 0.15, WearMask: unreadable}}
+	config.Lines[1].Strokes = []road.Stroke{{Type: road.StrokeSolid, WidthMeters: 0, WearMask: unreadable}}
 
 	channels := render(t, config, widthWithPixelsOnTheBoundaries)
 
 	assertColumn(t, "first column of the lane", channels, firstColumnOfLane, gray.RGB())
+	assertColumn(t, "last column of the lane", channels, lastColumnOfLane, gray.RGB())
 }
 
 func TestRenderDrawsNothingForStrokesThatAreNotDrawn(t *testing.T) {

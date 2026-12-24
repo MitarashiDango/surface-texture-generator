@@ -16,8 +16,13 @@ const (
 	ChannelLuminance Channel = "luminance"
 )
 
+type File struct {
+	Path       string
+	ConfigPath string
+}
+
 type Ref struct {
-	Path    string
+	File    File
 	Channel Channel
 	Invert  bool
 }
@@ -26,24 +31,24 @@ func ParseRef(object *configjson.Object, baseDir string) Ref {
 	channel, _ := object.Enum("channel", string(ChannelLuminance),
 		string(ChannelR), string(ChannelG), string(ChannelB), string(ChannelA), string(ChannelLuminance))
 	return Ref{
-		Path:    ParsePath(object, baseDir),
+		File:    ParseFile(object, baseDir),
 		Channel: Channel(channel),
 		Invert:  object.Bool("invert", false),
 	}
 }
 
-func ParsePath(object *configjson.Object, baseDir string) string {
+func ParseFile(object *configjson.Object, baseDir string) File {
 	text, ok := object.RequiredString("path")
 	if !ok {
-		return ""
+		return File{}
 	}
 	if text == "" {
 		object.Problem("path", "must not be empty")
-		return ""
+		return File{}
 	}
 	path := filepath.FromSlash(text)
 	if !filepath.IsAbs(path) {
 		path = filepath.Join(baseDir, path)
 	}
-	return path
+	return File{Path: path, ConfigPath: object.Path("path")}
 }

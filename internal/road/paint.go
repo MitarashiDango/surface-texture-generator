@@ -1,6 +1,8 @@
 package road
 
 import (
+	"github.com/MitarashiDango/surface-texture-generator/internal/imageio"
+	"github.com/MitarashiDango/surface-texture-generator/internal/resample"
 	"github.com/MitarashiDango/surface-texture-generator/internal/srgb"
 	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
 )
@@ -21,11 +23,13 @@ type paintedStroke struct {
 	color                srgb.RGB
 	fadeTowardGray       float32
 	wear                 float64
+	wearMask             *wearMask
 	thicknessMillimeters float32
 }
 
-func paintedStrokes(config Config, layout Layout, grid surface.Grid) []paintedStroke {
+func paintedStrokes(config Config, layout Layout, grid surface.Grid) ([]paintedStroke, *imageio.LoadFailure) {
 	weathering := config.Weathering
+	files := imageio.NewFiles()
 	var painted []paintedStroke
 	for i, line := range config.Lines {
 		for j, stroke := range line.Strokes {
@@ -53,10 +57,51 @@ func paintedStrokes(config Config, layout Layout, grid surface.Grid) []paintedSt
 					paint.rows = dashes.rows(grid, paint.edgeMeters)
 				}
 			}
+			if stroke.WearMask != nil {
+				raster, failure := files.Scalar(stroke.WearMask.Image)
+				if failure != nil {
+					return nil, failure
+				}
+				paint.wearMask = newWearMask(raster, *stroke.WearMask, paint.span, config.TileLengthMeters, grid)
+			}
 			painted = append(painted, paint)
 		}
 	}
-	return painted
+	return painted, nil
+}
+
+type wearMask struct {
+	raster        imageio.Raster
+	strength      float32
+	strokeStart   float64
+	cellsPerMeter float64
+	tapsOfRows    [][]resample.Tap
+}
+
+func newWearMask(raster imageio.Raster, config WearMask, stroke Span, tileLengthMeters float64, grid surface.Grid) *wearMask {
+	lengthMeters, _ := FitToTile(config.LengthMeters, tileLengthMeters)
+	rowsPerPixel := grid.PixelV() / lengthMeters * float64(raster.Height)
+	return &wearMask{
+		raster:        raster,
+		strength:      float32(config.Strength),
+		strokeStart:   stroke.StartMeters,
+		cellsPerMeter: float64(raster.Width) / (stroke.EndMeters - stroke.StartMeters),
+		tapsOfRows: resample.ImageTaps(grid.Height, rowsPerPixel, func(row int) int {
+			return resample.Wrap(row, raster.Height)
+		}),
+	}
+}
+
+func (m *wearMask) wearOfRowsBetween(startMeters, endMeters float64) []float32 {
+	tapsOfTheSegment := resample.ImageTapsBetween(
+		(startMeters-m.strokeStart)*m.cellsPerMeter,
+		(endMeters-m.strokeStart)*m.cellsPerMeter,
+		func(cell int) int { return resample.Clamp(cell, m.raster.Width) })
+	wear := resample.Rows(m.raster.Values, m.raster.Width, [][]resample.Tap{tapsOfTheSegment}, m.tapsOfRows)
+	for row := range wear {
+		wear[row] *= m.strength
+	}
+	return wear
 }
 
 func (s paintedStroke) onEdgeAlongU(meters float64) bool {
@@ -64,9 +109,17 @@ func (s paintedStroke) onEdgeAlongU(meters float64) bool {
 }
 
 type layer struct {
-	stroke       *paintedStroke
-	onEdgeAlongU bool
-	wear         float32
+	stroke           *paintedStroke
+	onEdgeAlongU     bool
+	wearWithoutMask  float32
+	maskedWearOfRows []float32
+}
+
+func (l layer) wearAt(row int) float32 {
+	if l.maskedWearOfRows == nil {
+		return min(l.wearWithoutMask, 1)
+	}
+	return min(l.wearWithoutMask+l.maskedWearOfRows[row], 1)
 }
 
 type sample struct {
@@ -91,9 +144,10 @@ func (l layer) over(below sample, pixel pixelContext) sample {
 		interior, edge = 0, coverage.total
 	}
 
-	remaining := 1 - l.wear
+	wear := l.wearAt(pixel.row)
+	remaining := 1 - wear
 	paintColor := l.stroke.color.
-		Scale(1-l.wear*maxDarkeningPerWear*pixel.grainNoise).
+		Scale(1-wear*maxDarkeningPerWear*pixel.grainNoise).
 		Lerp(fadedPaintGray, l.stroke.fadeTowardGray)
 	interiorColor := below.color.Lerp(paintColor, remaining)
 	edgeColor := below.color.Lerp(paintColor, remaining*(1-l.stroke.edgeFade))
@@ -101,7 +155,7 @@ func (l layer) over(below sample, pixel pixelContext) sample {
 		Add(interiorColor.Linear().Scale(interior)).
 		Add(edgeColor.Linear().Scale(edge))
 
-	wornPaintSmoothness := paintSmoothness + (pixel.surfaceSmoothness-paintSmoothness)*l.wear
+	wornPaintSmoothness := paintSmoothness + (pixel.surfaceSmoothness-paintSmoothness)*wear
 	return sample{
 		color:            mixed.SRGB(),
 		smoothness:       below.smoothness + (wornPaintSmoothness-below.smoothness)*coverage.total,

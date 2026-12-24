@@ -516,16 +516,101 @@ func TestGenerateWritesTheNormalMapInTheRequestedFormat(t *testing.T) {
 	}
 }
 
-func TestGenerateFailsWithCode1ForFeaturesThatAreNotImplementedYet(t *testing.T) {
-	const strokeWithWearMask = `{"schemaVersion": 1, "tileLengthMeters": 0.5, "lanes": [{"widthMeters": 0.5}],
-		"lines": [{"strokes": [{"wearMask": {"image": {"path": "wear.png"}}}]}, {}]}`
-	outDir := filepath.Join(t.TempDir(), "out")
+func writePNG(t *testing.T, path string, pixel color.NRGBA) {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, 2, 2))
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = pixel.R, pixel.G, pixel.B, pixel.A
+	}
+	var encoded bytes.Buffer
+	if err := png.Encode(&encoded, img); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, path, encoded.String())
+}
 
-	got := run(strokeWithWearMask, "generate", "--config", "-", "--out-dir", outDir)
+const roadWithSurfaceImagesAndAWearMask = `{
+	"schemaVersion": 1,
+	"tileLengthMeters": 0.5,
+	"surface": {
+		"imageSizeMeters": {"u": 0.25, "v": 0.25},
+		"seamBlend": {"u": false, "v": false},
+		"color": {"source": "image", "image": {"path": "textures/color.png"}},
+		"smoothness": {"source": "image", "image": {"path": "textures/packed.png", "channel": "a"}},
+		"ao": {"source": "image", "image": {"path": "textures/packed.png", "channel": "g", "invert": true}}
+	},
+	"leftShoulder": {"widthMeters": 0},
+	"rightShoulder": {"widthMeters": 0},
+	"lanes": [{"widthMeters": 0.5}],
+	"lines": [{"strokes": [{"widthMeters": 0.25, "wearMask": {"image": {"path": "textures/wear.png"}}}]}, {}]
+}`
 
-	assertFailure(t, "stroke with a wear mask", got, 1, "generate")
-	if _, err := os.Stat(outDir); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("the output directory was created: %v", err)
+func TestGenerateReadsTheImagesOfTheSurfaceAndOfWearMasks(t *testing.T) {
+	configDir, outDir := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(configDir, "textures"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(configDir, "road.json"), roadWithSurfaceImagesAndAWearMask)
+	writePNG(t, filepath.Join(configDir, "textures", "color.png"), color.NRGBA{R: 51, G: 102, B: 153, A: 255})
+	writePNG(t, filepath.Join(configDir, "textures", "packed.png"), color.NRGBA{R: 0, G: 51, B: 0, A: 204})
+	writePNG(t, filepath.Join(configDir, "textures", "wear.png"), color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+
+	got := run("", "generate", "--config", filepath.Join(configDir, "road.json"), "--out-dir", outDir, "--width", "24", "--height", "16")
+
+	if got.exitCode != 0 || got.stderr != "" {
+		t.Fatalf("exit code %d, stderr %q; want success", got.exitCode, got.stderr)
+	}
+	const columnOfTheWornStroke, columnOfTheLane, row = 1, 16, 3
+	pixelOf := func(file string, x int) color.NRGBA {
+		return color.NRGBAModel.Convert(readPNG(t, filepath.Join(outDir, file)).At(x, row)).(color.NRGBA)
+	}
+	colorOfTheImage := color.NRGBA{R: 51, G: 102, B: 153, A: 255}
+	if stroke, lane := pixelOf("road_albedo.png", columnOfTheWornStroke), pixelOf("road_albedo.png", columnOfTheLane); stroke != colorOfTheImage || lane != colorOfTheImage {
+		t.Errorf("albedo = %v under the worn stroke and %v on the lane; want %v", stroke, lane, colorOfTheImage)
+	}
+	if smoothness := pixelOf("road_metallicSmoothness.png", columnOfTheLane); smoothness != (color.NRGBA{A: 204}) {
+		t.Errorf("metallic smoothness = %v; want smoothness 204 in the alpha", smoothness)
+	}
+	if ao := pixelOf("road_ao.png", columnOfTheLane); ao != (color.NRGBA{R: 204, G: 204, B: 204, A: 255}) {
+		t.Errorf("AO = %v; want 204", ao)
+	}
+}
+
+func TestGenerateFailsWithCode1AtTheSettingOfAnImageThatCannotBeRead(t *testing.T) {
+	const (
+		strokeWithWearMask = `{"schemaVersion": 1, "tileLengthMeters": 0.5, "lanes": [{"widthMeters": 0.5}],
+			"lines": [{"strokes": [{"wearMask": {"image": {"path": "wear.png"}}}]}, {}]}`
+		surfaceWithColorImage = `{"schemaVersion": 1, "tileLengthMeters": 0.5, "lanes": [{"widthMeters": 0.5}], "lines": [{}, {}],
+			"surface": {"imageSizeMeters": {"u": 1, "v": 0.5}, "color": {"source": "image", "image": {"path": "color.png"}}}}`
+	)
+	tests := []struct {
+		name         string
+		config       string
+		writeImage   func(t *testing.T, dir string)
+		wantLocation string
+		wantImage    string
+	}{
+		{"missing wear mask", strokeWithWearMask, func(*testing.T, string) {}, "lines[0].strokes[0].wearMask.image.path", "wear.png"},
+		{"missing color image", surfaceWithColorImage, func(*testing.T, string) {}, "surface.color.image.path", "color.png"},
+		{"color image that is not an image", surfaceWithColorImage, func(t *testing.T, dir string) {
+			writeFile(t, filepath.Join(dir, "color.png"), "this is not an image")
+		}, "surface.color.image.path", "color.png"},
+	}
+	for _, test := range tests {
+		configDir := t.TempDir()
+		writeFile(t, filepath.Join(configDir, "road.json"), test.config)
+		test.writeImage(t, configDir)
+		outDir := filepath.Join(t.TempDir(), "out")
+
+		got := run("", "generate", "--config", filepath.Join(configDir, "road.json"), "--out-dir", outDir)
+
+		assertFailure(t, test.name, got, 1, test.wantLocation)
+		if image := filepath.Join(configDir, test.wantImage); !strings.Contains(got.stderr, image) {
+			t.Errorf("%s: stderr %q does not name the image %s", test.name, got.stderr, image)
+		}
+		if _, err := os.Stat(outDir); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("%s: the output directory was created: %v", test.name, err)
+		}
 	}
 }
 

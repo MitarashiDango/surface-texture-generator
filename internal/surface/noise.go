@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/parallel"
+	"github.com/MitarashiDango/surface-texture-generator/internal/resample"
 )
 
 const (
@@ -142,7 +143,7 @@ func blurredNoise(source randomSource, cols, rows int, sigmaCells float64) []flo
 	parallel.Rows(rows, func(row int) {
 		target := blurred[row*cols:][:cols]
 		for k, weight := range kernel {
-			sourceRow := wrap(row+k-radius, rows)
+			sourceRow := resample.Wrap(row+k-radius, rows)
 			for col, value := range blurredAlongU[sourceRow*cols:][:cols] {
 				target[col] += value * weight
 			}
@@ -165,8 +166,4 @@ func gaussianKernel(sigma float64) []float32 {
 		kernel[i] = float32(weight / sum)
 	}
 	return kernel
-}
-
-func wrap(index, count int) int {
-	return ((index % count) + count) % count
 }

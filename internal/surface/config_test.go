@@ -93,9 +93,9 @@ func TestParseColorImageDerivesHeightFromLuminanceByDefault(t *testing.T) {
 		ImageSizeMeters: surface.SizeUV{U: 4, V: 5},
 		SeamBlend:       surface.SeamBlend{U: true, V: true, OverlapRatio: 0.15},
 		Color: surface.Color{
-			Source:    surface.ColorImage,
-			ImagePath: filepath.Join(baseDir, "textures", "asphalt.png"),
-			Flatten:   surface.Flatten{Strength: 0, RadiusRatio: 0.25},
+			Source:  surface.ColorImage,
+			Image:   imageio.File{Path: filepath.Join(baseDir, "textures", "asphalt.png"), ConfigPath: "surface.color.image.path"},
+			Flatten: surface.Flatten{Strength: 0, RadiusRatio: 0.25},
 		},
 		Height:     surface.Height{Source: surface.HeightLuminance, RangeMillimeters: 2.0},
 		Smoothness: surface.Scalar{Source: surface.ScalarProcedural},
@@ -122,22 +122,33 @@ func TestParseEveryChannelFromImages(t *testing.T) {
 		ImageSizeMeters: surface.SizeUV{U: 2.5, V: 10},
 		SeamBlend:       surface.SeamBlend{U: false, V: true, OverlapRatio: 0.5},
 		Color: surface.Color{
-			Source:    surface.ColorImage,
-			ImagePath: filepath.Join(baseDir, "color.jpg"),
-			Flatten:   surface.Flatten{Strength: 1, RadiusRatio: 0.5},
+			Source:  surface.ColorImage,
+			Image:   imageio.File{Path: filepath.Join(baseDir, "color.jpg"), ConfigPath: "surface.color.image.path"},
+			Flatten: surface.Flatten{Strength: 1, RadiusRatio: 0.5},
 		},
 		Height: surface.Height{
-			Source:           surface.HeightImage,
-			Image:            imageio.Ref{Path: filepath.Join(baseDir, "height.png"), Channel: imageio.ChannelR, Invert: true},
+			Source: surface.HeightImage,
+			Image: imageio.Ref{
+				File:    imageio.File{Path: filepath.Join(baseDir, "height.png"), ConfigPath: "surface.height.image.path"},
+				Channel: imageio.ChannelR,
+				Invert:  true,
+			},
 			RangeMillimeters: 0,
 		},
 		Smoothness: surface.Scalar{
 			Source: surface.ScalarImage,
-			Image:  imageio.Ref{Path: filepath.Join(baseDir, "roughness.png"), Channel: imageio.ChannelG, Invert: true},
+			Image: imageio.Ref{
+				File:    imageio.File{Path: filepath.Join(baseDir, "roughness.png"), ConfigPath: "surface.smoothness.image.path"},
+				Channel: imageio.ChannelG,
+				Invert:  true,
+			},
 		},
 		AO: surface.Scalar{
 			Source: surface.ScalarImage,
-			Image:  imageio.Ref{Path: absolute, Channel: imageio.ChannelA},
+			Image: imageio.Ref{
+				File:    imageio.File{Path: absolute, ConfigPath: "surface.ao.image.path"},
+				Channel: imageio.ChannelA,
+			},
 		},
 	}, problems)
 }
@@ -168,8 +179,11 @@ func TestParseHeightSources(t *testing.T) {
 			"image with default channel and range",
 			`{"imageSizeMeters": {"u": 1, "v": 1}, "height": {"source": "image", "image": {"path": "h.png"}}}`,
 			surface.Height{
-				Source:           surface.HeightImage,
-				Image:            imageio.Ref{Path: filepath.Join(baseDir, "h.png"), Channel: imageio.ChannelLuminance},
+				Source: surface.HeightImage,
+				Image: imageio.Ref{
+					File:    imageio.File{Path: filepath.Join(baseDir, "h.png"), ConfigPath: "surface.height.image.path"},
+					Channel: imageio.ChannelLuminance,
+				},
 				RangeMillimeters: 2.0,
 			},
 		},

@@ -1,8 +1,7 @@
 package road
 
 import (
-	"errors"
-
+	"github.com/MitarashiDango/surface-texture-generator/internal/imageio"
 	"github.com/MitarashiDango/surface-texture-generator/internal/parallel"
 	"github.com/MitarashiDango/surface-texture-generator/internal/srgb"
 	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
@@ -10,22 +9,21 @@ import (
 
 const wetSmoothnessGain = 0.65
 
-func Render(config Config, layout Layout, widthPixels, heightPixels int) (surface.Channels, error) {
-	if err := checkImplemented(config); err != nil {
-		return surface.Channels{}, err
-	}
+func Render(config Config, layout Layout, widthPixels, heightPixels int) (surface.Channels, *imageio.LoadFailure) {
 	grid := surface.Grid{
 		Width:  widthPixels,
 		Height: heightPixels,
 		SizeU:  layout.RoadWidthMeters,
 		SizeV:  config.TileLengthMeters,
 	}
-	channels, err := surface.Generate(config.Surface, config.Seed, grid)
-	if err != nil {
-		return surface.Channels{}, err
+	channels, failure := surface.Generate(surfaceFittedToTile(config), config.Seed, grid)
+	if failure != nil {
+		return surface.Channels{}, failure
 	}
-
-	section := newCrossSection(config, layout, grid)
+	section, failure := newCrossSection(config, layout, grid)
+	if failure != nil {
+		return surface.Channels{}, failure
+	}
 	var grainNoise []float32
 	if len(section.strokes) > 0 {
 		grainNoise = surface.UniformGrainNoise(config.Seed, grid)
@@ -53,15 +51,12 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 	return channels, nil
 }
 
-func checkImplemented(config Config) error {
-	for _, line := range config.Lines {
-		for _, stroke := range line.Strokes {
-			if stroke.Drawn() && stroke.WearMask != nil {
-				return errors.New("wear masks are not implemented yet")
-			}
-		}
+func surfaceFittedToTile(config Config) surface.Config {
+	fitted := config.Surface
+	if fitted.UsesImage() {
+		fitted.ImageSizeMeters.V, _ = FitToTile(fitted.ImageSizeMeters.V, config.TileLengthMeters)
 	}
-	return nil
+	return fitted
 }
 
 func (c column) cover(surfaceColor srgb.RGB, pixel pixelContext) sample {

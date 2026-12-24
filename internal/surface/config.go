@@ -66,8 +66,8 @@ type Color struct {
 	BrightSpeckAmount float64
 	DarkSpeckAmount   float64
 
-	ImagePath string
-	Flatten   Flatten
+	Image   imageio.File
+	Flatten Flatten
 }
 
 type Flatten struct {
@@ -140,8 +140,8 @@ func parseColor(object *configjson.Object, baseDir string) Color {
 		object.Ignore("baseColor", "brightSpeckAmount", "darkSpeckAmount")
 		flatten := object.Object("flatten")
 		return Color{
-			Source:    ColorImage,
-			ImagePath: imageio.ParsePath(object.RequiredObject("image"), baseDir),
+			Source: ColorImage,
+			Image:  imageio.ParseFile(object.RequiredObject("image"), baseDir),
 			Flatten: Flatten{
 				Strength:    flatten.Number("strength", 0, configjson.Between(0, 1)),
 				RadiusRatio: flatten.Number("radiusRatio", 0.25, configjson.AboveUpTo(0, 0.5)),

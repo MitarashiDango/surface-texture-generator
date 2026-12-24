@@ -1,9 +1,9 @@
 package surface
 
 import (
-	"errors"
 	"math"
 
+	"github.com/MitarashiDango/surface-texture-generator/internal/imageio"
 	"github.com/MitarashiDango/surface-texture-generator/internal/parallel"
 	"github.com/MitarashiDango/surface-texture-generator/internal/srgb"
 )
@@ -32,27 +32,84 @@ type Channels struct {
 	AO                []float32
 }
 
-func Generate(config Config, seed int32, grid Grid) (Channels, error) {
-	if config.UsesImage() {
-		return Channels{}, errors.New("surface images are not implemented yet")
-	}
+func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFailure) {
 	lattice := newGrainLattice(grid)
-	height := proceduralHeight(config.Height, seed, lattice, grid)
-	return Channels{
-		Grid:              grid,
-		Color:             proceduralColor(config.Color, seed, lattice, grid, height),
-		HeightMillimeters: height,
-		Smoothness:        constantWithNoise(proceduralSmoothness, smoothnessNoiseAmplitude, smoothnessNoiseSigma, newRandomSource(seed, streamSmoothness), lattice, grid),
-		AO:                constantWithNoise(proceduralAO, aoNoiseAmplitude, aoNoiseSigma, newRandomSource(seed, streamAO), lattice, grid),
-	}, nil
+	files := imageio.NewFiles()
+	placement := imagePlacement{seamBlend: config.SeamBlend, sizeMeters: config.ImageSizeMeters, grid: grid}
+	channels := Channels{Grid: grid}
+
+	var colorImage imageio.ColorRaster
+	if config.Color.Source == ColorImage {
+		var failure *imageio.LoadFailure
+		colorImage, failure = files.Color(config.Color.Image)
+		if failure != nil {
+			return Channels{}, failure
+		}
+		linearize(colorImage)
+		if config.Color.Flatten.Strength > 0 {
+			flatten(colorImage, config.Color.Flatten)
+		}
+	}
+
+	switch config.Height.Source {
+	case HeightNone:
+		channels.HeightMillimeters = make([]float32, grid.Width*grid.Height)
+	case HeightNoise:
+		noise := heightNoiseMillimeters(seed, config.Height.Style, config.Height.Intensity, lattice.cols, lattice.rows)
+		channels.HeightMillimeters = lattice.averageOverPixels(noise, grid)
+	case HeightLuminance:
+		relief := placement.place(heightFromLuminance(colorImage, config.Height.Invert))
+		channels.HeightMillimeters = scaled(relief, config.Height.RangeMillimeters)
+	case HeightImage:
+		raster, failure := files.Scalar(config.Height.Image)
+		if failure != nil {
+			return Channels{}, failure
+		}
+		channels.HeightMillimeters = scaled(placement.place(raster), config.Height.RangeMillimeters)
+	}
+
+	if config.Color.Source == ColorImage {
+		channels.Color = placement.placeColor(colorImage)
+	} else {
+		channels.Color = proceduralColor(config.Color, seed, lattice, grid, channels.HeightMillimeters)
+	}
+
+	var failure *imageio.LoadFailure
+	channels.Smoothness, failure = scalarChannel(config.Smoothness, files, placement, func() []float32 {
+		return constantWithNoise(proceduralSmoothness, smoothnessNoiseAmplitude, smoothnessNoiseSigma, newRandomSource(seed, streamSmoothness), lattice, grid)
+	})
+	if failure != nil {
+		return Channels{}, failure
+	}
+	channels.AO, failure = scalarChannel(config.AO, files, placement, func() []float32 {
+		return constantWithNoise(proceduralAO, aoNoiseAmplitude, aoNoiseSigma, newRandomSource(seed, streamAO), lattice, grid)
+	})
+	if failure != nil {
+		return Channels{}, failure
+	}
+	return channels, nil
 }
 
-func proceduralHeight(config Height, seed int32, lattice grainLattice, grid Grid) []float32 {
-	if config.Source == HeightNone {
-		return make([]float32, grid.Width*grid.Height)
+func scalarChannel(config Scalar, files *imageio.Files, placement imagePlacement, procedural func() []float32) ([]float32, *imageio.LoadFailure) {
+	if config.Source == ScalarProcedural {
+		return procedural(), nil
 	}
-	noise := heightNoiseMillimeters(seed, config.Style, config.Intensity, lattice.cols, lattice.rows)
-	return lattice.averageOverPixels(noise, grid)
+	raster, failure := files.Scalar(config.Image)
+	if failure != nil {
+		return nil, failure
+	}
+	values := placement.place(raster)
+	for i, value := range values {
+		values[i] = min(max(value, 0), 1)
+	}
+	return values, nil
+}
+
+func scaled(values []float32, factor float64) []float32 {
+	for i := range values {
+		values[i] *= float32(factor)
+	}
+	return values
 }
 
 func constantWithNoise(constant, amplitude float32, sigmaCells float64, source randomSource, lattice grainLattice, grid Grid) []float32 {
