@@ -419,3 +419,31 @@ func TestGenerateRejectsImageSourcesUntilTheyAreImplemented(t *testing.T) {
 		t.Error("Generate accepted an image source; want an error")
 	}
 }
+
+func TestUniformGrainNoiseSpreadsAroundOneHalfBetweenZeroAndOne(t *testing.T) {
+	grainSizedPixels := surface.Grid{Width: 256, Height: 256, SizeU: 2.048, SizeV: 2.048}
+
+	noise := surface.UniformGrainNoise(seed, grainSizedPixels)
+
+	if lowest, highest := rangeOf(noise); lowest < 0 || highest > 1 {
+		t.Errorf("noise ranges from %v to %v; want it between 0 and 1", lowest, highest)
+	}
+	if mean := meanOf(noise); !withinRatio(mean, 0.5, 0.01) {
+		t.Errorf("mean = %v; want 0.5", mean)
+	}
+	const wantDeviation = 0.1714
+	if deviation := standardDeviationOf(noise); !withinRatio(deviation, wantDeviation, 0.02) {
+		t.Errorf("noise deviates by %v; want %v", deviation, wantDeviation)
+	}
+}
+
+func TestUniformGrainNoiseChangesWithTheSeed(t *testing.T) {
+	grid := surface.Grid{Width: 32, Height: 32, SizeU: 0.256, SizeV: 0.256}
+
+	first := surface.UniformGrainNoise(1, grid)
+	second := surface.UniformGrainNoise(2, grid)
+
+	if reflect.DeepEqual(first, second) {
+		t.Error("the noise is the same for two seeds")
+	}
+}

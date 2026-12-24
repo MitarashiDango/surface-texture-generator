@@ -67,6 +67,38 @@ func assertColumn(t *testing.T, name string, channels surface.Channels, x int, w
 	}
 }
 
+func assertColumnHeight(t *testing.T, name string, channels surface.Channels, x int, wantMillimeters float32) {
+	t.Helper()
+	for y := range heightPixels {
+		if height := channels.HeightMillimeters[y*channels.Grid.Width+x]; !closeTo(height, wantMillimeters) {
+			t.Errorf("%s: height at (%d, %d) = %v mm; want %v", name, x, y, height, wantMillimeters)
+			return
+		}
+	}
+}
+
+func assertColumnSmoothness(t *testing.T, name string, channels surface.Channels, x int, want float32) {
+	t.Helper()
+	for y := range heightPixels {
+		if smoothness := channels.Smoothness[y*channels.Grid.Width+x]; !closeTo(smoothness, want) {
+			t.Errorf("%s: smoothness at (%d, %d) = %v; want %v", name, x, y, smoothness, want)
+			return
+		}
+	}
+}
+
+func assertPixel(t *testing.T, name string, channels surface.Channels, x, row int, wantColor srgb.RGB, wantMillimeters float32) {
+	t.Helper()
+	i := row*channels.Grid.Width + x
+	color, height := channels.Color[i], channels.HeightMillimeters[i]
+	if !closeTo(color.R, wantColor.R) || !closeTo(color.G, wantColor.G) || !closeTo(color.B, wantColor.B) {
+		t.Errorf("%s: color at (%d, row %d) = %v; want %v", name, x, row, color, wantColor)
+	}
+	if !closeTo(height, wantMillimeters) {
+		t.Errorf("%s: height at (%d, row %d) = %v mm; want %v", name, x, row, height, wantMillimeters)
+	}
+}
+
 func closeTo(got, want float32) bool {
 	return got-want < 1e-5 && want-got < 1e-5
 }
@@ -146,38 +178,36 @@ func TestRenderChangesOnlyTheColorWhenTinting(t *testing.T) {
 	}
 }
 
-func TestRenderRejectsFeaturesUntilTheyAreImplemented(t *testing.T) {
-	tests := []struct {
-		name   string
-		change func(config *road.Config)
-	}{
-		{"solid stroke", func(config *road.Config) {
-			config.Lines[0].Strokes = []road.Stroke{{Type: road.StrokeSolid, WidthMeters: 0.15}}
-		}},
-		{"tire tracks on every lane", func(config *road.Config) { config.Weathering.TireTrackWear = 0.5 }},
-		{"tire tracks on one lane", func(config *road.Config) { config.Lanes[0].TireTrackWearBoost = 0.5 }},
-		{"wet surface", func(config *road.Config) { config.Weathering.WetSurface = true }},
-	}
-	for _, test := range tests {
-		config := flatGrayRoadWithQuarterMeterShoulders()
-		test.change(&config)
-
-		_, err := road.Render(config, road.ResolveLayout(config), widthWithPixelsOnTheBoundaries, heightPixels)
-
-		if err == nil {
-			t.Errorf("%s: Render succeeded; want an error", test.name)
-		}
-	}
-}
-
-func TestRenderAcceptsStrokesThatAreNotDrawn(t *testing.T) {
+func TestRenderRejectsWearMasksUntilTheyAreImplemented(t *testing.T) {
 	config := flatGrayRoadWithQuarterMeterShoulders()
-	config.Lines[0].Strokes = []road.Stroke{{Type: road.StrokeNone, WidthMeters: 0.15}}
-	config.Lines[1].Strokes = []road.Stroke{{Type: road.StrokeSolid, WidthMeters: 0}}
+	config.Lines[0].Strokes = []road.Stroke{{Type: road.StrokeSolid, WidthMeters: 0.15, WearMask: &road.WearMask{Strength: 1, LengthMeters: 0.5}}}
 
 	_, err := road.Render(config, road.ResolveLayout(config), widthWithPixelsOnTheBoundaries, heightPixels)
 
-	if err != nil {
-		t.Errorf("Render failed: %v", err)
+	if err == nil {
+		t.Error("Render succeeded; want an error")
 	}
+}
+
+func TestRenderIgnoresTheWearMaskOfAStrokeThatIsNotDrawn(t *testing.T) {
+	config := flatGrayRoadWithQuarterMeterShoulders()
+	config.Lines[0].Strokes = []road.Stroke{{Type: road.StrokeNone, WidthMeters: 0.15, WearMask: &road.WearMask{Strength: 1, LengthMeters: 0.5}}}
+
+	channels := render(t, config, widthWithPixelsOnTheBoundaries)
+
+	assertColumn(t, "first column of the lane", channels, firstColumnOfLane, gray.RGB())
+}
+
+func TestRenderDrawsNothingForStrokesThatAreNotDrawn(t *testing.T) {
+	config := flatGrayRoadWithQuarterMeterShoulders()
+	config.Weathering.PaintThicknessMillimeters = 3.5
+	config.Lines[0].Strokes = []road.Stroke{{Type: road.StrokeNone, Color: red, WidthMeters: 0.15, PaintThicknessFactor: 1}}
+	config.Lines[1].Strokes = []road.Stroke{{Type: road.StrokeSolid, Color: red, WidthMeters: 0, PaintThicknessFactor: 1}}
+
+	channels := render(t, config, widthWithPixelsOnTheBoundaries)
+
+	assertColumn(t, "first column of the lane", channels, firstColumnOfLane, gray.RGB())
+	assertColumn(t, "last column of the lane", channels, lastColumnOfLane, gray.RGB())
+	assertColumnHeight(t, "first column of the lane", channels, firstColumnOfLane, 0)
+	assertColumnHeight(t, "last column of the lane", channels, lastColumnOfLane, 0)
 }

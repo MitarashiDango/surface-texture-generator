@@ -517,14 +517,97 @@ func TestGenerateWritesTheNormalMapInTheRequestedFormat(t *testing.T) {
 }
 
 func TestGenerateFailsWithCode1ForFeaturesThatAreNotImplementedYet(t *testing.T) {
-	config, _ := preset.Get("mountain-no-overtaking")
+	const strokeWithWearMask = `{"schemaVersion": 1, "tileLengthMeters": 0.5, "lanes": [{"widthMeters": 0.5}],
+		"lines": [{"strokes": [{"wearMask": {"image": {"path": "wear.png"}}}]}, {}]}`
 	outDir := filepath.Join(t.TempDir(), "out")
 
-	got := run(string(config), "generate", "--config", "-", "--out-dir", outDir)
+	got := run(strokeWithWearMask, "generate", "--config", "-", "--out-dir", outDir)
 
-	assertFailure(t, "preset with lane lines", got, 1, "generate")
+	assertFailure(t, "stroke with a wear mask", got, 1, "generate")
 	if _, err := os.Stat(outDir); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("the output directory was created: %v", err)
+	}
+}
+
+func TestGenerateSucceedsForEveryPreset(t *testing.T) {
+	for _, name := range preset.Names() {
+		config, _ := preset.Get(name)
+
+		got := run(string(config), "generate", "--config", "-", "--out-dir", t.TempDir(), "--width", "256", "--height", "256")
+
+		if got.exitCode != 0 || got.stderr != "" {
+			t.Errorf("%s: exit code %d, stderr %q; want success", name, got.exitCode, got.stderr)
+		}
+	}
+}
+
+const (
+	flatNormalComponent = 128
+
+	columnInsideTheDash            = 1
+	columnAtTheRightEdgeOfTheDash  = 3
+	imageRowAtTheUpperEndOfTheDash = 4
+	imageRowInTheMiddleOfTheDash   = 8
+	imageRowAtTheLowerEndOfTheDash = 11
+)
+
+const flatRoadWithOneDashInTheMiddleOfTheTile = `{
+	"schemaVersion": 1,
+	"tileLengthMeters": 1,
+	"surface": {"height": {"source": "none"}},
+	"leftShoulder": {"widthMeters": 0},
+	"rightShoulder": {"widthMeters": 0},
+	"lanes": [{"widthMeters": 0.75}],
+	"lines": [
+		{"strokes": [{"type": "dashed", "widthMeters": 0.25, "dashLengthMeters": 0.5, "dashGapMeters": 0.5, "dashOffsetMeters": 0.25}]},
+		{}
+	]
+}`
+
+func normalMapOf(t *testing.T, config, normalFormat string) image.Image {
+	t.Helper()
+	outDir := t.TempDir()
+	got := run(config, "generate", "--config", "-", "--out-dir", outDir, "--width", "16", "--height", "16", "--maps", "normal",
+		"--normal-format", normalFormat)
+	if got.exitCode != 0 {
+		t.Fatalf("exit code %d, stderr %q; want success", got.exitCode, got.stderr)
+	}
+	return readPNG(t, filepath.Join(outDir, "road_normal.png"))
+}
+
+func normalAt(normalMap image.Image, x, imageRow int) color.NRGBA {
+	return color.NRGBAModel.Convert(normalMap.At(x, imageRow)).(color.NRGBA)
+}
+
+func TestGenerateTiltsTheGreenChannelAtTheEndsOfADashByTheNormalFormat(t *testing.T) {
+	openGL := normalMapOf(t, flatRoadWithOneDashInTheMiddleOfTheTile, "opengl")
+	directX := normalMapOf(t, flatRoadWithOneDashInTheMiddleOfTheTile, "directx")
+
+	openGLUpper := normalAt(openGL, columnInsideTheDash, imageRowAtTheUpperEndOfTheDash).G
+	openGLLower := normalAt(openGL, columnInsideTheDash, imageRowAtTheLowerEndOfTheDash).G
+	directXUpper := normalAt(directX, columnInsideTheDash, imageRowAtTheUpperEndOfTheDash).G
+	directXLower := normalAt(directX, columnInsideTheDash, imageRowAtTheLowerEndOfTheDash).G
+
+	if openGLUpper <= flatNormalComponent || openGLLower >= flatNormalComponent {
+		t.Errorf("opengl: G = %d at the upper end and %d at the lower end of the dash; want more than %d and less than %d",
+			openGLUpper, openGLLower, flatNormalComponent, flatNormalComponent)
+	}
+	if directXUpper >= flatNormalComponent || directXLower <= flatNormalComponent {
+		t.Errorf("directx: G = %d at the upper end and %d at the lower end of the dash; want less than %d and more than %d",
+			directXUpper, directXLower, flatNormalComponent, flatNormalComponent)
+	}
+}
+
+func TestGenerateTiltsTheRedChannelAtTheSideOfAStrokeInBothNormalFormats(t *testing.T) {
+	for _, format := range []string{"opengl", "directx"} {
+		normal := normalMapOf(t, flatRoadWithOneDashInTheMiddleOfTheTile, format)
+
+		atTheRightEdge := normalAt(normal, columnAtTheRightEdgeOfTheDash, imageRowInTheMiddleOfTheDash)
+
+		if atTheRightEdge.R <= flatNormalComponent || atTheRightEdge.G != flatNormalComponent {
+			t.Errorf("%s: (R, G) = (%d, %d) at the right edge of the dash; want R more than %d and G = %d",
+				format, atTheRightEdge.R, atTheRightEdge.G, flatNormalComponent, flatNormalComponent)
+		}
 	}
 }
 

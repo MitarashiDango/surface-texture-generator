@@ -21,6 +21,7 @@ const (
 	streamSpeckKind      randomStream = 200
 	streamSpeckRowShift  randomStream = 201
 	streamSpeckRowHeight randomStream = 202
+	streamUniformGrains  randomStream = 400
 	streamSmoothness     randomStream = 600
 	streamAO             randomStream = 700
 )
@@ -100,6 +101,18 @@ func bandNoise(source randomSource, cols, rows int, sigmaCells float64) []float3
 		}
 	})
 	return noise
+}
+
+func UniformGrainNoise(seed int32, grid Grid) []float32 {
+	lattice := newGrainLattice(grid)
+	source := newRandomSource(seed, streamUniformGrains)
+	grains := make([]float32, lattice.cols*lattice.rows)
+	parallel.Rows(lattice.rows, func(row int) {
+		for col := range lattice.cols {
+			grains[row*lattice.cols+col] = float32(source.uniform(col, row))
+		}
+	})
+	return lattice.averageOverPixels(grains, grid)
 }
 
 func lerp(from, to, ratio float32) float32 {

@@ -6,7 +6,7 @@
 
 道路テクスチャー向けの実行ファイル `roadtex` を提供します。
 
-> 開発中です。現在は、下地 (凹凸、粒、路側帯の明度差、車線の路面色) の生成と、各マップの出力までを実装しています。区画線、タイヤ跡、濡れた路面、画像の入力は未実装です。これらを使う設定を指定すると、`roadtex generate` は終了コード 1 を返します。組み込みプリセットのうち、現時点で生成できるのは `no-lane-markings` だけです。
+> 開発中です。現在は、下地 (凹凸、粒、路側帯の明度差、車線の路面色)、区画線 (実線、破線)、劣化 (摩耗、退色、タイヤ跡、濡れた路面) の生成と、各マップの出力までを実装しています。画像の入力 (下地の画像、区画線の摩耗マスク) は未実装です。画像を使う設定を指定すると、`roadtex generate` は終了コード 1 を返します。
 
 ## ビルド
 
@@ -22,7 +22,7 @@ go build -o bin/ ./cmd/roadtex
 
 ```sh
 roadtex preset list
-roadtex preset show no-lane-markings > road.json
+roadtex preset show mountain-no-overtaking > road.json
 roadtex generate --config road.json --out-dir out
 ```
 
