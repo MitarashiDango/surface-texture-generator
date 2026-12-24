@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "tileLengthMeters": 10.0,
+  "seed": 42,
+  "surface": {
+    "color": {
+      "source": "procedural",
+      "baseColor": "#4A4844",
+      "brightSpeckAmount": 0.015,
+      "darkSpeckAmount": 0.008
+    },
+    "height": { "source": "noise", "style": "standard", "intensity": 1.0 },
+    "smoothness": { "source": "procedural" },
+    "ao": { "source": "procedural" }
+  },
+  "leftShoulder": { "widthMeters": 0.75, "tint": 0.04 },
+  "rightShoulder": { "widthMeters": 0.75, "tint": 0.04 },
+  "lanes": [
+    { "label": "Lane (forward)", "widthMeters": 3.0, "tireTrackWearBoost": 0.0 },
+    { "label": "Lane (oncoming)", "widthMeters": 3.0, "tireTrackWearBoost": 0.0 }
+  ],
+  "lines": [
+    {
+      "label": "Left Edge",
+      "strokes": [
+        { "type": "solid", "color": "#FFFFFF", "widthMeters": 0.15, "paintThicknessFactor": 1.0 }
+      ],
+      "spacingsMeters": []
+    },
+    {
+      "label": "Center (White Dashed)",
+      "strokes": [
+        {
+          "type": "dashed",
+          "color": "#FFFFFF",
+          "widthMeters": 0.15,
+          "dashLengthMeters": 5.0,
+          "dashGapMeters": 5.0,
+          "dashOffsetMeters": 2.5,
+          "paintThicknessFactor": 1.0
+        }
+      ],
+      "spacingsMeters": []
+    },
+    {
+      "label": "Right Edge",
+      "strokes": [
+        { "type": "solid", "color": "#FFFFFF", "widthMeters": 0.15, "paintThicknessFactor": 1.0 }
+      ],
+      "spacingsMeters": []
+    }
+  ],
+  "weathering": {
+    "lineWear": 0.15,
+    "lineFade": 0.08,
+    "lineEdgeFade": 0.08,
+    "lineEdgeFadeWidthMillimeters": 8.0,
+    "tireTrackWear": 0.0,
+    "tireTrackMarkingWearStrength": 0.5,
+    "tireTrack": { "widthMeters": 1.08, "spacingMeters": 1.70, "color": "#0D0D0F", "opacity": 0.30 },
+    "wetSurface": false,
+    "paintThicknessMillimeters": 3.5
+  }
+}

@@ -1,0 +1,139 @@
+package roadcli
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+)
+
+func sortedProblemLocations(problems []argumentProblem) []string {
+	var locations []string
+	for _, problem := range problems {
+		locations = append(locations, problem.location)
+	}
+	slices.Sort(locations)
+	return locations
+}
+
+func TestParseGenerateOptionsAppliesDefaults(t *testing.T) {
+	options, problems := parseGenerateOptions([]string{"--config", "road.json", "--out-dir", "out"})
+
+	want := generateOptions{
+		configPath:   "road.json",
+		outDir:       "out",
+		namePrefix:   "road",
+		width:        1024,
+		height:       1024,
+		maps:         []mapKind{mapAlbedo, mapNormal, mapMetallicSmoothness, mapAO},
+		normalFormat: "opengl",
+		overwrite:    false,
+	}
+	if len(problems) != 0 {
+		t.Fatalf("problems = %v; want none", problems)
+	}
+	if !reflect.DeepEqual(options, want) {
+		t.Errorf("options = %+v; want %+v", options, want)
+	}
+}
+
+func TestParseGenerateOptionsReadsEveryOption(t *testing.T) {
+	options, problems := parseGenerateOptions([]string{
+		"--config", "-",
+		"--out-dir", "out",
+		"--name-prefix", "asphalt_01",
+		"--width", "16",
+		"--height", "8192",
+		"--maps", "occlusion-roughness-metallic,albedo",
+		"--normal-format", "directx",
+		"--overwrite",
+	})
+
+	want := generateOptions{
+		configPath:   "-",
+		outDir:       "out",
+		namePrefix:   "asphalt_01",
+		width:        16,
+		height:       8192,
+		maps:         []mapKind{mapAlbedo, mapORM},
+		normalFormat: "directx",
+		overwrite:    true,
+	}
+	if len(problems) != 0 {
+		t.Fatalf("problems = %v; want none", problems)
+	}
+	if !reflect.DeepEqual(options, want) {
+		t.Errorf("options = %+v; want %+v", options, want)
+	}
+}
+
+func TestParseGenerateOptionsAcceptsEveryMapAndRemovesDuplicates(t *testing.T) {
+	options, problems := parseGenerateOptions([]string{
+		"--config", "road.json", "--out-dir", "out",
+		"--maps", "ao,normal,ao,occlusion-roughness-metallic,metallic-smoothness,albedo",
+	})
+
+	want := []mapKind{mapAlbedo, mapNormal, mapMetallicSmoothness, mapAO, mapORM}
+	if len(problems) != 0 || !reflect.DeepEqual(options.maps, want) {
+		t.Errorf("maps = %v, problems = %v; want %v without problems", options.maps, problems, want)
+	}
+}
+
+func TestParseGenerateOptionsReportsProblems(t *testing.T) {
+	required := func(extra ...string) []string {
+		return append([]string{"--config", "road.json", "--out-dir", "out"}, extra...)
+	}
+	tests := []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{"no arguments", []string{}, []string{"--config", "--out-dir"}},
+		{"config is missing", []string{"--out-dir", "out"}, []string{"--config"}},
+		{"out-dir is missing", []string{"--config", "road.json"}, []string{"--out-dir"}},
+		{"unknown option", required("--quality", "high"), []string{"arguments"}},
+		{"option without a value", required("--width"), []string{"arguments"}},
+		{"positional argument after the options", required("extra"), []string{"arguments"}},
+		{"positional argument before the options", []string{"extra", "--config", "road.json", "--out-dir", "out"}, []string{"arguments"}},
+		{"positional argument between the options", []string{"--config", "road.json", "extra", "--out-dir", "out"}, []string{"arguments"}},
+		{"overwrite with a value that is not a boolean", required("--overwrite=maybe"), []string{"arguments"}},
+		{"empty name prefix", required("--name-prefix", ""), []string{"--name-prefix"}},
+		{"name prefix with a slash", required("--name-prefix", "sub/road"), []string{"--name-prefix"}},
+		{"name prefix with a backslash", required("--name-prefix", `sub\road`), []string{"--name-prefix"}},
+		{"width below the range", required("--width", "15"), []string{"--width"}},
+		{"width above the range", required("--width", "8193"), []string{"--width"}},
+		{"width is not an integer", required("--width", "512.5"), []string{"--width"}},
+		{"width is not a number", required("--width", "large"), []string{"--width"}},
+		{"height below the range", required("--height", "15"), []string{"--height"}},
+		{"height above the range", required("--height", "8193"), []string{"--height"}},
+		{"empty maps", required("--maps", ""), []string{"--maps"}},
+		{"unknown map", required("--maps", "albedo,height"), []string{"--maps"}},
+		{"maps with an empty item", required("--maps", "albedo,"), []string{"--maps"}},
+		{"maps with a space", required("--maps", "albedo, normal"), []string{"--maps"}},
+		{"unknown normal format", required("--normal-format", "unity"), []string{"--normal-format"}},
+		{"unknown normal format without a normal map", required("--maps", "albedo", "--normal-format", "unity"), []string{"--normal-format"}},
+		{
+			"every problem is reported",
+			[]string{"--name-prefix", "", "--width", "0", "--height", "0", "--maps", "x", "--normal-format", "x"},
+			[]string{"--config", "--height", "--maps", "--name-prefix", "--normal-format", "--out-dir", "--width"},
+		},
+	}
+	for _, test := range tests {
+		_, problems := parseGenerateOptions(test.args)
+		if got := sortedProblemLocations(problems); !reflect.DeepEqual(got, test.want) {
+			t.Errorf("%s: problems = %v; want %v", test.name, got, test.want)
+		}
+	}
+}
+
+func TestParseGenerateOptionsAcceptsTheFormsOfTheFlagPackage(t *testing.T) {
+	options, problems := parseGenerateOptions([]string{
+		"-config", "road.json", "--out-dir=out", "--width", "64", "--width=32", "--overwrite=true",
+	})
+
+	if len(problems) != 0 {
+		t.Fatalf("problems = %v; want none", problems)
+	}
+	if options.configPath != "road.json" || options.outDir != "out" || options.width != 32 || !options.overwrite {
+		t.Errorf("options = %+v; want config road.json, out-dir out, width 32, overwrite", options)
+	}
+}
