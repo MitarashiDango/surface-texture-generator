@@ -42,6 +42,29 @@ func TestAlbedoRoundsEachComponentTo8BitsAndClampsIt(t *testing.T) {
 	assertPixel(t, "components outside the range", m, 1, 0, color.NRGBA{R: 51, G: 0, B: 255, A: 255})
 }
 
+func TestDetailAlbedoIsTheLinearRatioToTheMeanOfEachComponent(t *testing.T) {
+	const neutral = 128
+	channels := surface.Channels{
+		Grid:  gridOfMillimeterPixels(2, 1),
+		Color: []srgb.RGB{{R: 0.2, G: 0.8, B: 0}, {R: 0.6, G: 0.4, B: 0}},
+	}
+
+	m := texmap.DetailAlbedo(channels)
+
+	assertPixel(t, "left", m, 0, 0, color.NRGBA{R: 57, G: 161, B: neutral, A: 255})
+	assertPixel(t, "right", m, 1, 0, color.NRGBA{R: 169, G: 79, B: neutral, A: 255})
+}
+
+func TestDetailAlbedoClampsPixelsFarAboveTheMean(t *testing.T) {
+	channels := surface.Channels{Grid: gridOfMillimeterPixels(8, 1), Color: make([]srgb.RGB, 8)}
+	channels.Color[3] = srgb.RGB{R: 0.5, G: 0.5, B: 0.5}
+
+	m := texmap.DetailAlbedo(channels)
+
+	assertPixel(t, "8 times the mean", m, 3, 0, color.NRGBA{R: 255, G: 255, B: 255, A: 255})
+	assertPixel(t, "black", m, 0, 0, color.NRGBA{A: 255})
+}
+
 func TestMapsPutTheRowOfTheLargestVAtTheTop(t *testing.T) {
 	channels := surface.Channels{
 		Grid: gridOfMillimeterPixels(2, 2),
@@ -111,6 +134,18 @@ func TestNormalLeansAwayFromTheRisingSideAlongU(t *testing.T) {
 		assertPixel(t, "left edge, where the edge height is extended outward", m, 0, 0, color.NRGBA{R: 70, G: flatNormal, B: 242, A: 255})
 		assertPixel(t, "right edge, where the edge height is extended outward", m, 3, 0, color.NRGBA{R: 70, G: flatNormal, B: 242, A: 255})
 	}
+}
+
+func TestNormalWrapsAlongUOnATileableGrid(t *testing.T) {
+	grid := gridOfMillimeterPixels(4, 1)
+	grid.TileableU = true
+	channels := surface.Channels{Grid: grid, HeightMillimeters: []float32{0, 1, 2, 3}}
+
+	m := texmap.Normal(channels, texmap.NormalOpenGL)
+
+	assertPixel(t, "45 degree slope", m, 1, 0, color.NRGBA{R: 37, G: flatNormal, B: 218, A: 255})
+	assertPixel(t, "left edge, falling from the last column to the first", m, 0, 0, color.NRGBA{R: 218, G: flatNormal, B: 218, A: 255})
+	assertPixel(t, "right edge, falling from the last column to the first", m, 3, 0, color.NRGBA{R: 218, G: flatNormal, B: 218, A: 255})
 }
 
 func TestNormalGreenDependsOnTheFormatAndWrapsAlongV(t *testing.T) {

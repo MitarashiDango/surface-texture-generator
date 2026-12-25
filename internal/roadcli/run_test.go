@@ -109,6 +109,7 @@ func TestHelpPrintsTheUsageToStdout(t *testing.T) {
 		{"-help"},
 		{"generate", "--help"},
 		{"generate", "--config", "road.json", "-h"},
+		{"generate-surface", "--help"},
 		{"generate", "--config", "road.json", "--out-dir", "out", "--name-prefix", "--help"},
 		{"preset", "--help"},
 		{"version", "--help"},
@@ -135,6 +136,7 @@ func TestUsageErrorsExitWithCode2(t *testing.T) {
 		{"preset list with an argument", []string{"preset", "list", "all"}, []string{"arguments"}},
 		{"unknown preset", []string{"preset", "show", "highway"}, []string{"arguments"}},
 		{"generate without required options", []string{"generate"}, []string{"--config", "--out-dir"}},
+		{"generate-surface without required options", []string{"generate-surface"}, []string{"--config", "--out-dir"}},
 		{
 			"generate with an invalid size",
 			[]string{"generate", "--config", "road.json", "--out-dir", "out", "--width", "15", "--height", "8193"},
@@ -704,4 +706,64 @@ func TestGenerateFailsWithCode1WhenTheOutputDirectoryCannotBeCreated(t *testing.
 	got := run("", "generate", "--config", configPath, "--out-dir", notADirectory, "--width", "16", "--height", "16")
 
 	assertFailure(t, "output directory that is a file", got, 1, "--out-dir")
+}
+
+func TestGenerateSurfaceWritesTheRequestedMapsAndPrintsTheResult(t *testing.T) {
+	configPath := writeConfig(t, `{"schemaVersion": 1, "sizeMeters": {"u": 0.5, "v": 0.25}, "surface": {"grainMillimeters": 4}}`)
+	outDir := t.TempDir()
+
+	got := run("", "generate-surface", "--config", configPath, "--out-dir", outDir, "--width", "32", "--height", "16", "--maps", "albedo,normal,detail-albedo")
+
+	if got.exitCode != 0 || got.stderr != "" {
+		t.Fatalf("exit code %d, stderr %q; want success", got.exitCode, got.stderr)
+	}
+	pathOf := func(name string) string { return filepath.ToSlash(filepath.Join(outDir, name)) }
+	want := map[string]any{
+		"schemaVersion": 1.0,
+		"width":         32.0,
+		"height":        16.0,
+		"sizeMeters":    map[string]any{"u": 0.5, "v": 0.25},
+		"files": map[string]any{
+			"albedo":       pathOf("surface_albedo.png"),
+			"normal":       pathOf("surface_normal.png"),
+			"detailAlbedo": pathOf("surface_detailAlbedo.png"),
+		},
+		"normalFormat": "opengl",
+		"warnings":     []any{},
+	}
+	if result := decodeJSON(t, got.stdout); !reflect.DeepEqual(result, want) {
+		t.Errorf("result =\n%v\nwant\n%v", result, want)
+	}
+	for _, name := range []string{"surface_albedo.png", "surface_normal.png", "surface_detailAlbedo.png"} {
+		if format := formatOf(readPNG(t, filepath.Join(outDir, name))); format != "32 x 16, "+rgb8Bit {
+			t.Errorf("%s: %s; want 32 x 16, %s", name, format, rgb8Bit)
+		}
+	}
+}
+
+func TestGenerateSurfaceReportsProblemsOfItsOwnConfigFormat(t *testing.T) {
+	got := run(smallRoadConfig, "generate-surface", "--config", "-", "--out-dir", t.TempDir())
+
+	assertFailure(t, "config of a road", got, 2, "lanes", "lines", "tileLengthMeters")
+}
+
+func TestGenerateSurfaceListsWarnings(t *testing.T) {
+	configDir := t.TempDir()
+	writePNG(t, filepath.Join(configDir, "color.png"), color.NRGBA{R: 51, G: 102, B: 153, A: 255})
+	configPath := filepath.Join(configDir, "surface.json")
+	writeFile(t, configPath, `{"schemaVersion": 1, "surface": {"imageSizeMeters": {"u": 0.75, "v": 1}, "color": {"source": "image", "image": {"path": "color.png"}}}}`)
+
+	got := run("", "generate-surface", "--config", configPath, "--out-dir", t.TempDir(), "--width", "16", "--height", "16", "--maps", "albedo")
+
+	if got.exitCode != 0 || got.stderr != "" {
+		t.Fatalf("exit code %d, stderr %q; want success", got.exitCode, got.stderr)
+	}
+	want := []any{map[string]any{
+		"code":    "surface-image-width-mismatch",
+		"path":    "surface.imageSizeMeters.u",
+		"message": "image width 0.75 m does not divide the tile width 1 m",
+	}}
+	if warnings := decodeJSON(t, got.stdout).(map[string]any)["warnings"]; !reflect.DeepEqual(warnings, want) {
+		t.Errorf("warnings = %v; want %v", warnings, want)
+	}
 }

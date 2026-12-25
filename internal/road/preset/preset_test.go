@@ -9,6 +9,7 @@ import (
 	"github.com/MitarashiDango/surface-texture-generator/internal/road"
 	"github.com/MitarashiDango/surface-texture-generator/internal/road/preset"
 	"github.com/MitarashiDango/surface-texture-generator/internal/srgb"
+	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
 )
 
 var (
@@ -194,7 +195,7 @@ func TestFourLanePresetDrawsTheCenterLineAsTwoSeparateStrokes(t *testing.T) {
 	}
 }
 
-func sortedWarningKeys(warnings []road.Warning) []string {
+func sortedWarningKeys(warnings []surface.Warning) []string {
 	keys := []string{}
 	for _, warning := range warnings {
 		keys = append(keys, warning.Code+" "+warning.Path)

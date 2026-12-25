@@ -3,7 +3,9 @@ package roadcli
 import (
 	"math"
 
+	"github.com/MitarashiDango/surface-texture-generator/internal/configjson"
 	"github.com/MitarashiDango/surface-texture-generator/internal/road"
+	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
 )
 
 type result struct {
@@ -15,7 +17,7 @@ type result struct {
 	Files            map[string]string `json:"files"`
 	NormalFormat     string            `json:"normalFormat,omitempty"`
 	Layout           resultLayout      `json:"layout"`
-	Warnings         []road.Warning    `json:"warnings"`
+	Warnings         []surface.Warning `json:"warnings"`
 }
 
 type resultLayout struct {
@@ -34,7 +36,7 @@ type resultSpan struct {
 
 func newResult(config road.Config, layout road.Layout, options generateOptions, files map[string]string) result {
 	out := result{
-		SchemaVersion:    road.SchemaVersion,
+		SchemaVersion:    configjson.SchemaVersion,
 		Width:            options.width,
 		Height:           options.height,
 		RoadWidthMeters:  withoutFloatingPointError(layout.RoadWidthMeters),
@@ -51,6 +53,36 @@ func newResult(config road.Config, layout road.Layout, options generateOptions, 
 	}
 	for i, line := range layout.Lines {
 		out.Layout.Lines[i] = resultLine{Strokes: toResultSpans(line.Strokes)}
+	}
+	return out
+}
+
+type surfaceResult struct {
+	SchemaVersion int               `json:"schemaVersion"`
+	Width         int               `json:"width"`
+	Height        int               `json:"height"`
+	SizeMeters    resultSize        `json:"sizeMeters"`
+	Files         map[string]string `json:"files"`
+	NormalFormat  string            `json:"normalFormat,omitempty"`
+	Warnings      []surface.Warning `json:"warnings"`
+}
+
+type resultSize struct {
+	U float64 `json:"u"`
+	V float64 `json:"v"`
+}
+
+func newSurfaceResult(tile surface.Tile, options generateOptions, files map[string]string) surfaceResult {
+	out := surfaceResult{
+		SchemaVersion: configjson.SchemaVersion,
+		Width:         options.width,
+		Height:        options.height,
+		SizeMeters:    resultSize{U: tile.SizeMeters.U, V: tile.SizeMeters.V},
+		Files:         files,
+		Warnings:      tile.CheckWarnings(),
+	}
+	if options.generates(mapNormal) {
+		out.NormalFormat = options.normalFormat
 	}
 	return out
 }

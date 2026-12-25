@@ -40,6 +40,7 @@ func TestParseWithoutSurfaceGeneratesEveryChannel(t *testing.T) {
 	config := surface.Parse(root.Object("surface"), t.TempDir())
 
 	want := surface.Config{
+		GrainMillimeters: surface.DefaultGrainMillimeters,
 		Color: surface.Color{
 			Source:            surface.ColorProcedural,
 			BaseColor:         srgb.Color{R: 0x4A, G: 0x48, B: 0x44},
@@ -63,6 +64,7 @@ func TestParseWithoutSurfaceGeneratesEveryChannel(t *testing.T) {
 
 func TestParseProceduralChannelsWithExplicitValues(t *testing.T) {
 	config, problems := parseSurface(t, t.TempDir(), `{
+		"grainMillimeters": 2.5,
 		"color": {"source": "procedural", "baseColor": "#102030", "brightSpeckAmount": 0.4, "darkSpeckAmount": 0.6},
 		"height": {"source": "noise", "style": "concrete", "intensity": 0},
 		"smoothness": {"source": "procedural"},
@@ -70,6 +72,7 @@ func TestParseProceduralChannelsWithExplicitValues(t *testing.T) {
 	}`)
 
 	assertConfig(t, config, surface.Config{
+		GrainMillimeters: 2.5,
 		Color: surface.Color{
 			Source:            surface.ColorProcedural,
 			BaseColor:         srgb.Color{R: 0x10, G: 0x20, B: 0x30},
@@ -90,8 +93,9 @@ func TestParseColorImageDerivesHeightFromLuminanceByDefault(t *testing.T) {
 	}`)
 
 	assertConfig(t, config, surface.Config{
-		ImageSizeMeters: surface.SizeUV{U: 4, V: 5},
-		SeamBlend:       surface.SeamBlend{U: true, V: true, OverlapRatio: 0.15},
+		GrainMillimeters: surface.DefaultGrainMillimeters,
+		ImageSizeMeters:  surface.SizeUV{U: 4, V: 5},
+		SeamBlend:        surface.SeamBlend{U: true, V: true, OverlapRatio: 0.15},
 		Color: surface.Color{
 			Source:  surface.ColorImage,
 			Image:   imageio.File{Path: filepath.Join(baseDir, "textures", "asphalt.png"), ConfigPath: "surface.color.image.path"},
@@ -119,8 +123,9 @@ func TestParseEveryChannelFromImages(t *testing.T) {
 	}`)
 
 	assertConfig(t, config, surface.Config{
-		ImageSizeMeters: surface.SizeUV{U: 2.5, V: 10},
-		SeamBlend:       surface.SeamBlend{U: false, V: true, OverlapRatio: 0.5},
+		GrainMillimeters: surface.DefaultGrainMillimeters,
+		ImageSizeMeters:  surface.SizeUV{U: 2.5, V: 10},
+		SeamBlend:        surface.SeamBlend{U: false, V: true, OverlapRatio: 0.5},
 		Color: surface.Color{
 			Source:  surface.ColorImage,
 			Image:   imageio.File{Path: filepath.Join(baseDir, "color.jpg"), ConfigPath: "surface.color.image.path"},
@@ -234,6 +239,8 @@ func TestParseReportsProblems(t *testing.T) {
 	}{
 		{"unknown field", `{"extra": 1}`, []string{"surface.extra"}},
 		{"unknown field in a channel", `{"ao": {"source": "procedural", "extra": 1}}`, []string{"surface.ao.extra"}},
+		{"grain size below 1 mm", `{"grainMillimeters": 0.999}`, []string{"surface.grainMillimeters"}},
+		{"grain size above 50 mm", `{"grainMillimeters": 50.001}`, []string{"surface.grainMillimeters"}},
 		{"unknown color source", `{"color": {"source": "photo", "baseColor": 5}}`, []string{"surface.color.source"}},
 		{"unknown height source", `{"height": {"source": "bump", "intensity": -1}}`, []string{"surface.height.source"}},
 		{"unknown smoothness source", `{"smoothness": {"source": "noise"}}`, []string{"surface.smoothness.source"}},

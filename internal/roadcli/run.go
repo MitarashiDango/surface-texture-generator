@@ -6,7 +6,7 @@ import (
 	"io"
 	"slices"
 
-	"github.com/MitarashiDango/surface-texture-generator/internal/road"
+	"github.com/MitarashiDango/surface-texture-generator/internal/configjson"
 	"github.com/MitarashiDango/surface-texture-generator/internal/road/preset"
 )
 
@@ -18,17 +18,24 @@ const (
 
 const usage = `Usage:
   roadtex generate --config <path|-> --out-dir <dir> [options]
+  roadtex generate-surface --config <path|-> --out-dir <dir> [options]
   roadtex preset list
   roadtex preset show <name>
   roadtex version
   roadtex --help
 
-Options for generate:
-  --name-prefix <name>      output file name prefix (default "road")
+generate draws a road. generate-surface draws only its surface,
+which tiles in both directions.
+
+Options for generate and generate-surface:
+  --name-prefix <name>      output file name prefix
+                            (default "road", or "surface" for generate-surface)
   --width <px>              output width, 16 to 8192 (default 1024)
   --height <px>             output height, 16 to 8192 (default 1024)
   --maps <list>             comma-separated maps to generate
                             (default "albedo,normal,metallic-smoothness,ao")
+                            also: occlusion-roughness-metallic,
+                            detail-albedo (generate-surface only)
   --normal-format <format>  opengl or directx (default "opengl")
   --overwrite               replace existing output files
 `
@@ -43,8 +50,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer, version strin
 		return exitUsage
 	}
 	switch args[0] {
-	case "generate":
-		return runGenerate(args[1:], stdin, stdout, stderr)
+	case generateRoad.name:
+		return generateRoad.run(args[1:], stdin, stdout, stderr)
+	case generateSurface.name:
+		return generateSurface.run(args[1:], stdin, stdout, stderr)
 	case "preset":
 		return runPreset(args[1:], stdout, stderr)
 	case "version":
@@ -66,7 +75,7 @@ func runVersion(args []string, stdout, stderr io.Writer, version string) int {
 	return writeJSON(stdout, stderr, struct {
 		Version       string `json:"version"`
 		SchemaVersion int    `json:"schemaVersion"`
-	}{version, road.SchemaVersion})
+	}{version, configjson.SchemaVersion})
 }
 
 func runPreset(args []string, stdout, stderr io.Writer) int {

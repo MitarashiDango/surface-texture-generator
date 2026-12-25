@@ -15,8 +15,8 @@ func sortedProblemLocations(problems []argumentProblem) []string {
 	return locations
 }
 
-func TestParseGenerateOptionsAppliesDefaults(t *testing.T) {
-	options, problems := parseGenerateOptions([]string{"--config", "road.json", "--out-dir", "out"})
+func TestParseOptionsOfGenerateAppliesDefaults(t *testing.T) {
+	options, problems := generateRoad.parseOptions([]string{"--config", "road.json", "--out-dir", "out"})
 
 	want := generateOptions{
 		configPath:   "road.json",
@@ -36,8 +36,8 @@ func TestParseGenerateOptionsAppliesDefaults(t *testing.T) {
 	}
 }
 
-func TestParseGenerateOptionsReadsEveryOption(t *testing.T) {
-	options, problems := parseGenerateOptions([]string{
+func TestParseOptionsOfGenerateReadsEveryOption(t *testing.T) {
+	options, problems := generateRoad.parseOptions([]string{
 		"--config", "-",
 		"--out-dir", "out",
 		"--name-prefix", "asphalt_01",
@@ -66,8 +66,8 @@ func TestParseGenerateOptionsReadsEveryOption(t *testing.T) {
 	}
 }
 
-func TestParseGenerateOptionsAcceptsEveryMapAndRemovesDuplicates(t *testing.T) {
-	options, problems := parseGenerateOptions([]string{
+func TestParseOptionsOfGenerateAcceptsEveryMapAndRemovesDuplicates(t *testing.T) {
+	options, problems := generateRoad.parseOptions([]string{
 		"--config", "road.json", "--out-dir", "out",
 		"--maps", "ao,normal,ao,occlusion-roughness-metallic,metallic-smoothness,albedo",
 	})
@@ -78,7 +78,7 @@ func TestParseGenerateOptionsAcceptsEveryMapAndRemovesDuplicates(t *testing.T) {
 	}
 }
 
-func TestParseGenerateOptionsReportsProblems(t *testing.T) {
+func TestParseOptionsOfGenerateReportsProblems(t *testing.T) {
 	required := func(extra ...string) []string {
 		return append([]string{"--config", "road.json", "--out-dir", "out"}, extra...)
 	}
@@ -108,6 +108,7 @@ func TestParseGenerateOptionsReportsProblems(t *testing.T) {
 		{"height above the range", required("--height", "8193"), []string{"--height"}},
 		{"empty maps", required("--maps", ""), []string{"--maps"}},
 		{"unknown map", required("--maps", "albedo,height"), []string{"--maps"}},
+		{"map of generate-surface", required("--maps", "detail-albedo"), []string{"--maps"}},
 		{"maps with an empty item", required("--maps", "albedo,"), []string{"--maps"}},
 		{"maps with a space", required("--maps", "albedo, normal"), []string{"--maps"}},
 		{"unknown normal format", required("--normal-format", "unity"), []string{"--normal-format"}},
@@ -119,15 +120,15 @@ func TestParseGenerateOptionsReportsProblems(t *testing.T) {
 		},
 	}
 	for _, test := range tests {
-		_, problems := parseGenerateOptions(test.args)
+		_, problems := generateRoad.parseOptions(test.args)
 		if got := sortedProblemLocations(problems); !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%s: problems = %v; want %v", test.name, got, test.want)
 		}
 	}
 }
 
-func TestParseGenerateOptionsAcceptsTheFormsOfTheFlagPackage(t *testing.T) {
-	options, problems := parseGenerateOptions([]string{
+func TestParseOptionsOfGenerateAcceptsTheFormsOfTheFlagPackage(t *testing.T) {
+	options, problems := generateRoad.parseOptions([]string{
 		"-config", "road.json", "--out-dir=out", "--width", "64", "--width=32", "--overwrite=true",
 	})
 
@@ -136,5 +137,21 @@ func TestParseGenerateOptionsAcceptsTheFormsOfTheFlagPackage(t *testing.T) {
 	}
 	if options.configPath != "road.json" || options.outDir != "out" || options.width != 32 || !options.overwrite {
 		t.Errorf("options = %+v; want config road.json, out-dir out, width 32, overwrite", options)
+	}
+}
+
+func TestParseOptionsOfGenerateSurface(t *testing.T) {
+	byDefault, defaultProblems := generateSurface.parseOptions([]string{"--config", "-", "--out-dir", "out"})
+	explicit, explicitProblems := generateSurface.parseOptions([]string{
+		"--config", "-", "--out-dir", "out", "--name-prefix", "asphalt", "--maps", "detail-albedo,normal",
+	})
+
+	wantDefaultMaps := []mapKind{mapAlbedo, mapNormal, mapMetallicSmoothness, mapAO}
+	if len(defaultProblems) != 0 || byDefault.namePrefix != "surface" || !reflect.DeepEqual(byDefault.maps, wantDefaultMaps) {
+		t.Errorf("default options = %+v, problems = %v; want the prefix surface and %v", byDefault, defaultProblems, wantDefaultMaps)
+	}
+	wantMaps := []mapKind{mapNormal, mapDetailAlbedo}
+	if len(explicitProblems) != 0 || explicit.namePrefix != "asphalt" || !reflect.DeepEqual(explicit.maps, wantMaps) {
+		t.Errorf("explicit options = %+v, problems = %v; want the prefix asphalt and %v", explicit, explicitProblems, wantMaps)
 	}
 }

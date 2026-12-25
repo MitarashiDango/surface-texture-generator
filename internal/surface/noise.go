@@ -8,7 +8,6 @@ import (
 )
 
 const (
-	grainMeters           = 0.008
 	heightUnitMillimeters = 0.141
 
 	directBlurMaxSigma = 4.0
@@ -65,47 +64,79 @@ var noiseBandsOfStyle = map[NoiseStyle][]noiseBand{
 	NoiseConcrete:  {{0.5, 14}, {1.5, 10}, {6, 6}, {30, 4}},
 }
 
-func heightNoiseMillimeters(seed int32, style NoiseStyle, intensity float64, cols, rows int) []float32 {
-	height := make([]float32, cols*rows)
+func heightNoiseMillimeters(seed int32, style NoiseStyle, intensity float64, cells cellGrid) []float32 {
+	height := make([]float32, cells.cols*cells.rows)
 	for index, band := range noiseBandsOfStyle[style] {
 		source := newRandomSource(seed, streamHeightBands+randomStream(index))
 		amplitude := float32(band.weightUnits * intensity * heightUnitMillimeters)
-		for cell, value := range bandNoise(source, cols, rows, band.sigmaCells) {
+		for cell, value := range bandNoise(source, cells, band.sigmaCells) {
 			height[cell] += value * amplitude
 		}
 	}
 	return height
 }
 
-func bandNoise(source randomSource, cols, rows int, sigmaCells float64) []float32 {
+func bandNoise(source randomSource, cells cellGrid, sigmaCells float64) []float32 {
 	if sigmaCells <= directBlurMaxSigma {
-		return blurredNoise(source, cols, rows, sigmaCells)
+		return blurredNoise(source, cells, sigmaCells)
 	}
 	cellsPerCoarseCell := int(math.Round(sigmaCells / coarseBlurSigma))
-	rightmostCoarseCol := (cols-1)/cellsPerCoarseCell + 1
-	coarseCols := rightmostCoarseCol + 1
-	coarseRows := max(1, int(math.Round(float64(rows)/float64(cellsPerCoarseCell))))
-	coarse := blurredNoise(source, coarseCols, coarseRows, coarseBlurSigma)
+	coarse := cellGrid{rows: coarseCellsOfTile(cells.rows, cellsPerCoarseCell), tileableU: cells.tileableU}
+	pointsV := pointsWrappingAround(cells.rows, coarse.rows)
+	var pointsU []pointBetweenCells
+	if cells.tileableU {
+		coarse.cols = coarseCellsOfTile(cells.cols, cellsPerCoarseCell)
+		pointsU = pointsWrappingAround(cells.cols, coarse.cols)
+	} else {
+		rightmostCoarseCol := (cells.cols-1)/cellsPerCoarseCell + 1
+		coarse.cols = rightmostCoarseCol + 1
+		pointsU = pointsWithoutWrapping(cells.cols, cellsPerCoarseCell)
+	}
+	coarseNoise := blurredNoise(source, coarse, coarseBlurSigma)
 
-	noise := make([]float32, cols*rows)
-	parallel.Rows(rows, func(row int) {
-		position := float64(row) * float64(coarseRows) / float64(rows)
-		below := int(position)
-		above := (below + 1) % coarseRows
-		ratioV := float32(position - float64(below))
-		for col := range cols {
-			left := col / cellsPerCoarseCell
-			ratioU := float32(col%cellsPerCoarseCell) / float32(cellsPerCoarseCell)
-			lower := lerp(coarse[below*coarseCols+left], coarse[below*coarseCols+left+1], ratioU)
-			upper := lerp(coarse[above*coarseCols+left], coarse[above*coarseCols+left+1], ratioU)
-			noise[row*cols+col] = lerp(lower, upper, ratioV)
+	noise := make([]float32, cells.cols*cells.rows)
+	parallel.Rows(cells.rows, func(row int) {
+		v := pointsV[row]
+		below, above := coarseNoise[v.cell*coarse.cols:], coarseNoise[v.next*coarse.cols:]
+		for col, u := range pointsU {
+			lower := lerp(below[u.cell], below[u.next], u.ratio)
+			upper := lerp(above[u.cell], above[u.next], u.ratio)
+			noise[row*cells.cols+col] = lerp(lower, upper, v.ratio)
 		}
 	})
 	return noise
 }
 
+func coarseCellsOfTile(cells, cellsPerCoarseCell int) int {
+	return max(1, int(math.Round(float64(cells)/float64(cellsPerCoarseCell))))
+}
+
+type pointBetweenCells struct {
+	cell, next int
+	ratio      float32
+}
+
+func pointsWrappingAround(points, cells int) []pointBetweenCells {
+	wrapping := make([]pointBetweenCells, points)
+	for i := range wrapping {
+		position := float64(i) * float64(cells) / float64(points)
+		cell := int(position)
+		wrapping[i] = pointBetweenCells{cell: cell, next: (cell + 1) % cells, ratio: float32(position - float64(cell))}
+	}
+	return wrapping
+}
+
+func pointsWithoutWrapping(points, pointsPerCell int) []pointBetweenCells {
+	open := make([]pointBetweenCells, points)
+	for i := range open {
+		cell := i / pointsPerCell
+		open[i] = pointBetweenCells{cell: cell, next: cell + 1, ratio: float32(i%pointsPerCell) / float32(pointsPerCell)}
+	}
+	return open
+}
+
 func UniformGrainNoise(seed int32, grid Grid) []float32 {
-	lattice := newGrainLattice(grid)
+	lattice := newGrainLattice(grid, DefaultGrainMillimeters)
 	source := newRandomSource(seed, streamUniformGrains)
 	grains := make([]float32, lattice.cols*lattice.rows)
 	parallel.Rows(lattice.rows, func(row int) {
@@ -120,7 +151,8 @@ func lerp(from, to, ratio float32) float32 {
 	return from + (to-from)*ratio
 }
 
-func blurredNoise(source randomSource, cols, rows int, sigmaCells float64) []float32 {
+func blurredNoise(source randomSource, cells cellGrid, sigmaCells float64) []float32 {
+	cols, rows := cells.cols, cells.rows
 	kernel := gaussianKernel(sigmaCells)
 	radius := len(kernel) / 2
 
@@ -128,7 +160,11 @@ func blurredNoise(source randomSource, cols, rows int, sigmaCells float64) []flo
 	parallel.Rows(rows, func(row int) {
 		white := make([]float32, cols+2*radius)
 		for i := range white {
-			white[i] = float32(source.uniform(i-radius, row)*2 - 1)
+			col := i - radius
+			if cells.tileableU {
+				col = resample.Wrap(col, cols)
+			}
+			white[i] = float32(source.uniform(col, row)*2 - 1)
 		}
 		for col := range cols {
 			var sum float32

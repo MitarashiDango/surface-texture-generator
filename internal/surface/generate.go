@@ -5,6 +5,7 @@ import (
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/imageio"
 	"github.com/MitarashiDango/surface-texture-generator/internal/parallel"
+	"github.com/MitarashiDango/surface-texture-generator/internal/resample"
 	"github.com/MitarashiDango/surface-texture-generator/internal/srgb"
 )
 
@@ -33,10 +34,11 @@ type Channels struct {
 }
 
 func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFailure) {
-	lattice := newGrainLattice(grid)
+	lattice := newGrainLattice(grid, config.GrainMillimeters)
 	files := imageio.NewFiles()
 	placement := imagePlacement{seamBlend: config.SeamBlend, sizeMeters: config.ImageSizeMeters, grid: grid}
 	channels := Channels{Grid: grid}
+	shadeGain := float32(1)
 
 	var colorImage imageio.ColorRaster
 	if config.Color.Source == ColorImage {
@@ -55,8 +57,10 @@ func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFail
 	case HeightNone:
 		channels.HeightMillimeters = make([]float32, grid.Width*grid.Height)
 	case HeightNoise:
-		noise := heightNoiseMillimeters(seed, config.Height.Style, config.Height.Intensity, lattice.cols, lattice.rows)
-		channels.HeightMillimeters = lattice.averageOverPixels(noise, grid)
+		noise := heightNoiseMillimeters(seed, config.Height.Style, config.Height.Intensity, lattice.cellGrid)
+		heightScale := config.GrainMillimeters / DefaultGrainMillimeters
+		channels.HeightMillimeters = scaled(lattice.averageOverPixels(noise, grid), heightScale)
+		shadeGain = float32(1 / heightScale)
 	case HeightLuminance:
 		relief := placement.place(heightFromLuminance(colorImage, config.Height.Invert))
 		channels.HeightMillimeters = scaled(relief, config.Height.RangeMillimeters)
@@ -71,7 +75,7 @@ func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFail
 	if config.Color.Source == ColorImage {
 		channels.Color = placement.placeColor(colorImage)
 	} else {
-		channels.Color = proceduralColor(config.Color, seed, lattice, grid, channels.HeightMillimeters)
+		channels.Color = proceduralColor(config.Color, seed, lattice, grid, channels.HeightMillimeters, shadeGain)
 	}
 
 	var failure *imageio.LoadFailure
@@ -113,7 +117,7 @@ func scaled(values []float32, factor float64) []float32 {
 }
 
 func constantWithNoise(constant, amplitude float32, sigmaCells float64, source randomSource, lattice grainLattice, grid Grid) []float32 {
-	noise := blurredNoise(source, lattice.cols, lattice.rows, sigmaCells)
+	noise := blurredNoise(source, lattice.cellGrid, sigmaCells)
 	values := lattice.averageOverPixels(noise, grid)
 	for i, value := range values {
 		values[i] = constant + value*amplitude
@@ -121,7 +125,7 @@ func constantWithNoise(constant, amplitude float32, sigmaCells float64, source r
 	return values
 }
 
-func proceduralColor(config Color, seed int32, lattice grainLattice, grid Grid, heightMillimeters []float32) []srgb.RGB {
+func proceduralColor(config Color, seed int32, lattice grainLattice, grid Grid, heightMillimeters []float32, shadeGain float32) []srgb.RGB {
 	base := config.BaseColor.RGB()
 	linearBase := base.Linear()
 	linearBright := base.Add(srgb.RGB{R: brightSpeckOffset, G: brightSpeckOffset, B: brightSpeckOffset}).Linear()
@@ -139,7 +143,7 @@ func proceduralColor(config Color, seed int32, lattice grainLattice, grid Grid, 
 					Add(linearDark.Scale(dark[i])).
 					SRGB()
 			}
-			colors[i] = color.Add(shadePerMillimeter.Scale(heightMillimeters[i] - meanHeight))
+			colors[i] = color.Add(shadePerMillimeter.Scale((heightMillimeters[i] - meanHeight) * shadeGain))
 		}
 	})
 	return colors
@@ -162,10 +166,14 @@ func speckCoverage(seed int32, lattice grainLattice, grid Grid, brightAmount, da
 
 	colsReachingTheRightEdgeAfterTheShift := lattice.cols + 1
 	for row := range lattice.rows {
-		shift := shiftOfRow.uniform(0, row) * grainMeters
+		shift := shiftOfRow.uniform(0, row) * lattice.cellU
 		for col := range colsReachingTheRightEdgeAfterTheShift {
+			speckCol := col
+			if lattice.tileableU {
+				speckCol = resample.Wrap(col, lattice.cols)
+			}
 			var coverage []float32
-			switch selector := kind.uniform(col, row); {
+			switch selector := kind.uniform(speckCol, row); {
 			case selector < brightAmount:
 				coverage = bright
 			case selector < brightAmount+darkAmount:
@@ -173,8 +181,8 @@ func speckCoverage(seed int32, lattice grainLattice, grid Grid, brightAmount, da
 			default:
 				continue
 			}
-			startU := float64(col)*grainMeters - shift
-			addCoverage(coverage, grid, startU, startU+grainMeters, rowStarts[row], rowStarts[row+1])
+			startU := float64(col)*lattice.cellU - shift
+			addCoverage(coverage, grid, startU, startU+lattice.cellU, rowStarts[row], rowStarts[row+1])
 		}
 	}
 	return bright, dark

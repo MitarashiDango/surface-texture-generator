@@ -40,10 +40,11 @@ func flatGrayLaneWithLeftLine(laneWidthMeters float64, line road.Line) road.Conf
 		TileLengthMeters: 1,
 		Seed:             42,
 		Surface: surface.Config{
-			Color:      surface.Color{Source: surface.ColorProcedural, BaseColor: gray},
-			Height:     surface.Height{Source: surface.HeightNone},
-			Smoothness: surface.Scalar{Source: surface.ScalarProcedural},
-			AO:         surface.Scalar{Source: surface.ScalarProcedural},
+			GrainMillimeters: surface.DefaultGrainMillimeters,
+			Color:            surface.Color{Source: surface.ColorProcedural, BaseColor: gray},
+			Height:           surface.Height{Source: surface.HeightNone},
+			Smoothness:       surface.Scalar{Source: surface.ScalarProcedural},
+			AO:               surface.Scalar{Source: surface.ScalarProcedural},
 		},
 		Lanes:      []road.Lane{{WidthMeters: laneWidthMeters}},
 		Lines:      []road.Line{line, {}},
@@ -562,5 +563,18 @@ func TestSmoothnessOfAPartlyCoveredPixelMovesTowardThePaintByTheCoveredShare(t *
 	ground := wornAway.Smoothness[pixelHalfCoveredByStroke]
 	if got, want := painted.Smoothness[pixelHalfCoveredByStroke], ground+(paintSmoothness-ground)*0.5; !closeTo(got, want) {
 		t.Errorf("smoothness = %v; want %v, halfway from the ground %v to the paint %v", got, want, ground, paintSmoothness)
+	}
+}
+
+func TestGrainSizeOfTheSurfaceDoesNotChangeTheWearOfThePaint(t *testing.T) {
+	defaultGrains := oneMeterLaneWithQuarterMeterLine(withWear(solidStroke(white, 0.25), 0.5))
+	fineGrains := defaultGrains
+	fineGrains.Surface.GrainMillimeters = 2
+
+	want := render(t, defaultGrains, 32).Color
+	got := render(t, fineGrains, 32).Color
+
+	if !reflect.DeepEqual(got, want) {
+		t.Error("the color of the worn paint differs between surface grains of 2 mm and 8 mm")
 	}
 }

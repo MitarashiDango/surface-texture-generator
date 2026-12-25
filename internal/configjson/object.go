@@ -5,16 +5,36 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/srgb"
 )
+
+const SchemaVersion = 1
 
 type Object struct {
 	doc    *Document
 	path   string
 	fields map[string]any
 	seen   map[string]bool
+}
+
+func (o *Object) RequireSchemaVersion() (supported bool) {
+	if !o.Has("schemaVersion") {
+		o.Problem("schemaVersion", "is required")
+	}
+	if version := o.Number("schemaVersion", SchemaVersion, Any); version != SchemaVersion {
+		o.Problem("schemaVersion", fmt.Sprintf("version %s is not supported (this roadtex supports version %d)",
+			strconv.FormatFloat(version, 'f', -1, 64), SchemaVersion))
+		o.IgnoreRest()
+		return false
+	}
+	return true
+}
+
+func (o *Object) Seed() int32 {
+	return int32(o.Integer("seed", 42, math.MinInt32, math.MaxInt32))
 }
 
 func (o *Object) Path(name string) string {

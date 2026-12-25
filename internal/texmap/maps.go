@@ -7,6 +7,7 @@ import (
 	"os"
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/parallel"
+	"github.com/MitarashiDango/surface-texture-generator/internal/srgb"
 	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
 )
 
@@ -21,11 +22,44 @@ type pixel [4]uint8
 
 const opaque = 255
 
+// detailAlbedoMultiplier - リニアカラースペースにおいて、Unity の Standard シェーダーが Detail Albedo に掛ける係数。
+const detailAlbedoMultiplier = 4.59479380
+
 func Albedo(channels surface.Channels) *image.NRGBA {
 	return newMap(channels.Grid, func(i int) pixel {
 		color := channels.Color[i]
 		return pixel{to8Bit(color.R), to8Bit(color.G), to8Bit(color.B), opaque}
 	})
+}
+
+func DetailAlbedo(channels surface.Channels) *image.NRGBA {
+	mean := meanOf(channels.Color)
+	return newMap(channels.Grid, func(i int) pixel {
+		linear := channels.Color[i].Linear()
+		detail := srgb.LinearRGB{
+			R: detailComponent(linear.R, mean.R),
+			G: detailComponent(linear.G, mean.G),
+			B: detailComponent(linear.B, mean.B),
+		}.SRGB()
+		return pixel{to8Bit(detail.R), to8Bit(detail.G), to8Bit(detail.B), opaque}
+	})
+}
+
+func meanOf(colors []srgb.RGB) srgb.LinearRGB {
+	var r, g, b float64
+	for _, color := range colors {
+		linear := color.Linear()
+		r, g, b = r+float64(linear.R), g+float64(linear.G), b+float64(linear.B)
+	}
+	count := float64(len(colors))
+	return srgb.LinearRGB{R: float32(r / count), G: float32(g / count), B: float32(b / count)}
+}
+
+func detailComponent(linear, mean float32) float32 {
+	if mean == 0 {
+		return 1 / float32(detailAlbedoMultiplier)
+	}
+	return linear / mean / detailAlbedoMultiplier
 }
 
 func Normal(channels surface.Channels, format NormalFormat) *image.NRGBA {
@@ -36,6 +70,9 @@ func Normal(channels surface.Channels, format NormalFormat) *image.NRGBA {
 	return newMap(channels.Grid, func(i int) pixel {
 		x, row := i%width, i/width
 		left, right := max(x-1, 0), min(x+1, width-1)
+		if channels.Grid.TileableU {
+			left, right = (x+width-1)%width, (x+1)%width
+		}
 		below, above := (row+height-1)%height, (row+1)%height
 		slopeU := float64((heightMillimeters[row*width+right] - heightMillimeters[row*width+left]) * slopePerMillimeterU)
 		slopeV := float64((heightMillimeters[above*width+x] - heightMillimeters[below*width+x]) * slopePerMillimeterV)

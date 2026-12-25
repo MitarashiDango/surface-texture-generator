@@ -137,6 +137,15 @@ func TestImageIsInterpolatedWhenItIsCoarserThanTheOutput(t *testing.T) {
 		oneImageAlongV.HeightMillimeters, 0.25, 0.25, 0.75, 0.75)
 }
 
+func TestImageContinuesIntoTheNextTileAlongUOnATileableSurface(t *testing.T) {
+	config := flatSurfaceWithImages(2, 1, withoutSeamBlend)
+	config.Height = heightOfOneMillimeterFromBlackToWhite(imagetest.Gray(t, []uint8{0, 255}))
+
+	channels := generate(t, config, seed, surface.Grid{Width: 8, Height: 1, SizeU: 4, SizeV: 1, TileableU: true})
+
+	assertValues(t, "height", channels.HeightMillimeters, 0.25, 0.25, 0.75, 0.75, 0.25, 0.25, 0.75, 0.75)
+}
+
 func TestImageAcrossTheWholeSurfaceDoesNotContinueBeyondTheRightEdgeWhenTheDivisionIsInexact(t *testing.T) {
 	const widthOfThreeImagesThatDoesNotDivideExactly, widthOfOneImage = 2.7, 0.9
 	config := flatSurfaceWithImages(widthOfOneImage, 1, withoutSeamBlend)
@@ -185,13 +194,14 @@ func TestColorImageIsNotShadedByTheHeight(t *testing.T) {
 	assertColors(t, channels.Color, gray(0.4), gray(0.4))
 }
 
-func TestProceduralColorIsShadedByTheHeightOfAnImageAboveItsMean(t *testing.T) {
+func TestProceduralColorIsShadedByTheHeightOfAnImageAboveItsMeanAtAnyGrainSize(t *testing.T) {
 	config := flatSurfaceWithImages(2, 1, withoutSeamBlend)
 	config.Height = surface.Height{
 		Source:           surface.HeightImage,
 		Image:            luminanceOf(imagetest.Gray(t, []uint8{0, 255})),
 		RangeMillimeters: 2,
 	}
+	config.GrainMillimeters = 50
 
 	channels := generate(t, config, seed, oneMeterPixels(2, 1))
 

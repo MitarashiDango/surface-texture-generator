@@ -2,8 +2,6 @@ package road
 
 import (
 	"fmt"
-	"math"
-	"strconv"
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/configjson"
 	"github.com/MitarashiDango/surface-texture-generator/internal/imageio"
@@ -21,37 +19,20 @@ func Parse(data []byte, baseDir string) (Config, []configjson.Problem) {
 	}
 	problems := doc.Finish()
 	if len(problems) == 0 {
-		problems = areaProblems(config)
+		area := ResolveLayout(config).RoadWidthMeters * config.TileLengthMeters
+		problems = config.Surface.AreaProblems("tileLengthMeters", "the road area (road width x tile length)", area)
 	}
 	return config, problems
 }
 
-func areaProblems(config Config) []configjson.Problem {
-	area := ResolveLayout(config).RoadWidthMeters * config.TileLengthMeters
-	if area <= surface.MaxAreaSquareMeters {
-		return nil
-	}
-	return []configjson.Problem{{
-		Path: "tileLengthMeters",
-		Message: fmt.Sprintf("the road area (road width x tile length) must be at most %d square meters, but is %s",
-			surface.MaxAreaSquareMeters, strconv.FormatFloat(area, 'g', 6, 64)),
-	}}
-}
-
 func parseRoot(root *configjson.Object, baseDir string) Config {
-	if !root.Has("schemaVersion") {
-		root.Problem("schemaVersion", "is required")
-	}
-	if version := root.Number("schemaVersion", SchemaVersion, configjson.Any); version != SchemaVersion {
-		root.Problem("schemaVersion", fmt.Sprintf("version %s is not supported (this roadtex supports version %d)",
-			strconv.FormatFloat(version, 'f', -1, 64), SchemaVersion))
-		root.IgnoreRest()
+	if !root.RequireSchemaVersion() {
 		return Config{}
 	}
 
 	config := Config{
 		TileLengthMeters: root.Number("tileLengthMeters", 10.0, configjson.Positive),
-		Seed:             int32(root.Integer("seed", 42, math.MinInt32, math.MaxInt32)),
+		Seed:             root.Seed(),
 		Surface:          surface.Parse(root.Object("surface"), baseDir),
 		LeftShoulder:     parseShoulder(root.Object("leftShoulder")),
 		RightShoulder:    parseShoulder(root.Object("rightShoulder")),

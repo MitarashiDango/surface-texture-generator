@@ -21,10 +21,11 @@ var (
 
 func proceduralSurface() surface.Config {
 	return surface.Config{
-		Color:      surface.Color{Source: surface.ColorProcedural, BaseColor: baseColor},
-		Height:     surface.Height{Source: surface.HeightNoise, Style: surface.NoiseStandard, Intensity: 1},
-		Smoothness: surface.Scalar{Source: surface.ScalarProcedural},
-		AO:         surface.Scalar{Source: surface.ScalarProcedural},
+		GrainMillimeters: surface.DefaultGrainMillimeters,
+		Color:            surface.Color{Source: surface.ColorProcedural, BaseColor: baseColor},
+		Height:           surface.Height{Source: surface.HeightNoise, Style: surface.NoiseStandard, Intensity: 1},
+		Smoothness:       surface.Scalar{Source: surface.ScalarProcedural},
+		AO:               surface.Scalar{Source: surface.ScalarProcedural},
 	}
 }
 
@@ -405,6 +406,77 @@ func TestHeightContinuesAcrossTheTileBoundaryAlongV(t *testing.T) {
 		betweenNeighbors := rootMeanSquareDifference(firstRow, secondRow)
 		if acrossBoundary > 1.5*betweenNeighbors {
 			t.Errorf("%s: the height changes by %v mm across the tile boundary, but by %v mm between neighboring rows", test.name, acrossBoundary, betweenNeighbors)
+		}
+	}
+}
+
+func rootMeanSquareDifferenceOfColumns(values []float32, width, columnA, columnB int) float64 {
+	var a, b []float32
+	for start := 0; start < len(values); start += width {
+		a, b = append(a, values[start+columnA]), append(b, values[start+columnB])
+	}
+	return rootMeanSquareDifference(a, b)
+}
+
+func TestTileableSurfaceContinuesAcrossTheTileBoundaryAlongU(t *testing.T) {
+	const width = 128
+	shaded := proceduralSurface()
+	shaded.Height.Style = surface.NoiseSmooth
+	specks := flatSurface(0.3, 0.3)
+	tests := []struct {
+		name  string
+		sizeU float64
+	}{
+		{"grains divide the tile", 0.256},
+		{"grains do not divide the tile", 0.068},
+		{"tile narrower than the blur of the noise", 0.064},
+	}
+	for _, test := range tests {
+		grid := surface.Grid{Width: width, Height: 512, SizeU: test.sizeU, SizeV: 1.024, TileableU: true}
+		relief := generate(t, shaded, seed, grid)
+		speckled := generate(t, specks, seed, grid)
+
+		channels := []struct {
+			name   string
+			values []float32
+		}{
+			{"height", relief.HeightMillimeters},
+			{"smoothness", relief.Smoothness},
+			{"AO", relief.AO},
+			{"red of specks", red(speckled.Color)},
+		}
+		for _, channel := range channels {
+			acrossBoundary := rootMeanSquareDifferenceOfColumns(channel.values, width, width-1, 0)
+			betweenNeighbors := rootMeanSquareDifferenceOfColumns(channel.values, width, width/2, width/2+1)
+			if acrossBoundary == 0 || acrossBoundary > 1.5*betweenNeighbors {
+				t.Errorf("%s: %s changes by %v across the tile boundary, but by %v between neighboring columns", test.name, channel.name, acrossBoundary, betweenNeighbors)
+			}
+		}
+	}
+}
+
+func TestGrainSizeScalesThePatternAndTheHeightWithoutChangingTheOtherChannels(t *testing.T) {
+	coarse := proceduralSurface()
+	coarse.Color.BrightSpeckAmount = 0.05
+	fine := coarse
+	fine.GrainMillimeters = 2
+	for _, tileable := range []bool{false, true} {
+		eightMillimeterGrains := generate(t, coarse, seed, surface.Grid{Width: 64, Height: 48, SizeU: 0.64, SizeV: 0.48, TileableU: tileable})
+		twoMillimeterGrains := generate(t, fine, seed, surface.Grid{Width: 64, Height: 48, SizeU: 0.16, SizeV: 0.12, TileableU: tileable})
+
+		tests := []struct {
+			name      string
+			got, want []float32
+		}{
+			{"height", twoMillimeterGrains.HeightMillimeters, scaled(eightMillimeterGrains.HeightMillimeters, 0, 0.25)},
+			{"red", red(twoMillimeterGrains.Color), red(eightMillimeterGrains.Color)},
+			{"smoothness", twoMillimeterGrains.Smoothness, eightMillimeterGrains.Smoothness},
+			{"AO", twoMillimeterGrains.AO, eightMillimeterGrains.AO},
+		}
+		for _, test := range tests {
+			if difference := largestDifference(test.got, test.want); difference > 1e-5 {
+				t.Errorf("tileable %v: %s of 2 mm grains on a quarter of the size differs from the expected value by %v", tileable, test.name, difference)
+			}
 		}
 	}
 }

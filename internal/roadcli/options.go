@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -29,7 +30,10 @@ var (
 	mapAO                 = mapKind{"ao", "_ao.png", "ao"}
 	mapORM                = mapKind{"occlusion-roughness-metallic", "_occlusionRoughnessMetallic.png", "occlusionRoughnessMetallic"}
 
-	allMaps = []mapKind{mapAlbedo, mapNormal, mapMetallicSmoothness, mapAO, mapORM}
+	mapDetailAlbedo = mapKind{"detail-albedo", "_detailAlbedo.png", "detailAlbedo"}
+
+	roadMaps    = []mapKind{mapAlbedo, mapNormal, mapMetallicSmoothness, mapAO, mapORM}
+	surfaceMaps = append(slices.Clone(roadMaps), mapDetailAlbedo)
 )
 
 type generateOptions struct {
@@ -57,12 +61,12 @@ type argumentProblem struct {
 	message  string
 }
 
-func parseGenerateOptions(args []string) (options generateOptions, problems []argumentProblem) {
-	flags := flag.NewFlagSet("generate", flag.ContinueOnError)
+func (c generateCommand) parseOptions(args []string) (options generateOptions, problems []argumentProblem) {
+	flags := flag.NewFlagSet(c.name, flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	flags.StringVar(&options.configPath, "config", "", "")
 	flags.StringVar(&options.outDir, "out-dir", "", "")
-	flags.StringVar(&options.namePrefix, "name-prefix", "road", "")
+	flags.StringVar(&options.namePrefix, "name-prefix", c.defaultNamePrefix, "")
 	width := flags.String("width", "1024", "")
 	height := flags.String("height", "1024", "")
 	maps := flags.String("maps", "albedo,normal,metallic-smoothness,ao", "")
@@ -97,9 +101,9 @@ func parseGenerateOptions(args []string) (options generateOptions, problems []ar
 	if options.height, ok = parsePixels(*height); !ok {
 		add("--height", fmt.Sprintf("must be an integer from %d to %d", minOutputPixels, maxOutputPixels))
 	}
-	if options.maps, ok = parseMaps(*maps); !ok {
-		names := make([]string, len(allMaps))
-		for i, kind := range allMaps {
+	if options.maps, ok = parseMaps(*maps, c.maps); !ok {
+		names := make([]string, len(c.maps))
+		for i, kind := range c.maps {
 			names[i] = kind.name
 		}
 		add("--maps", "must be a comma-separated list of one or more of: "+strings.Join(names, ", "))
@@ -118,13 +122,13 @@ func parsePixels(text string) (int, bool) {
 	return value, true
 }
 
-func parseMaps(list string) ([]mapKind, bool) {
+func parseMaps(list string, available []mapKind) ([]mapKind, bool) {
 	requested := map[string]bool{}
 	for _, name := range strings.Split(list, ",") {
 		requested[name] = true
 	}
 	var selected []mapKind
-	for _, kind := range allMaps {
+	for _, kind := range available {
 		if requested[kind.name] {
 			selected = append(selected, kind)
 			delete(requested, kind.name)

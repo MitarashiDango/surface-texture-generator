@@ -7,13 +7,72 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/MitarashiDango/surface-texture-generator/internal/configjson"
+	"github.com/MitarashiDango/surface-texture-generator/internal/imageio"
 	"github.com/MitarashiDango/surface-texture-generator/internal/road"
 	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
 	"github.com/MitarashiDango/surface-texture-generator/internal/texmap"
 )
 
-func runGenerate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
-	options, argumentProblems := parseGenerateOptions(args)
+type generateCommand struct {
+	name              string
+	defaultNamePrefix string
+	maps              []mapKind
+	parseConfig       func(data []byte, baseDir string) (texture, []configjson.Problem)
+}
+
+type texture interface {
+	render(widthPixels, heightPixels int) (surface.Channels, *imageio.LoadFailure)
+	result(options generateOptions, files map[string]string) any
+}
+
+type roadTexture struct {
+	config road.Config
+}
+
+type surfaceTexture struct {
+	tile surface.Tile
+}
+
+var (
+	generateRoad = generateCommand{
+		name:              "generate",
+		defaultNamePrefix: "road",
+		maps:              roadMaps,
+		parseConfig: func(data []byte, baseDir string) (texture, []configjson.Problem) {
+			config, problems := road.Parse(data, baseDir)
+			return roadTexture{config}, problems
+		},
+	}
+	generateSurface = generateCommand{
+		name:              "generate-surface",
+		defaultNamePrefix: "surface",
+		maps:              surfaceMaps,
+		parseConfig: func(data []byte, baseDir string) (texture, []configjson.Problem) {
+			tile, problems := surface.ParseTile(data, baseDir)
+			return surfaceTexture{tile}, problems
+		},
+	}
+)
+
+func (t roadTexture) render(widthPixels, heightPixels int) (surface.Channels, *imageio.LoadFailure) {
+	return road.Render(t.config, road.ResolveLayout(t.config), widthPixels, heightPixels)
+}
+
+func (t roadTexture) result(options generateOptions, files map[string]string) any {
+	return newResult(t.config, road.ResolveLayout(t.config), options, files)
+}
+
+func (t surfaceTexture) render(widthPixels, heightPixels int) (surface.Channels, *imageio.LoadFailure) {
+	return t.tile.Render(widthPixels, heightPixels)
+}
+
+func (t surfaceTexture) result(options generateOptions, files map[string]string) any {
+	return newSurfaceResult(t.tile, options, files)
+}
+
+func (c generateCommand) run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	options, argumentProblems := c.parseOptions(args)
 	if len(argumentProblems) > 0 {
 		for _, problem := range argumentProblems {
 			reportError(stderr, problem.location, problem.message)
@@ -26,7 +85,7 @@ func runGenerate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		reportError(stderr, "--config", err.Error())
 		return exitRuntime
 	}
-	config, configProblems := road.Parse(data, baseDir)
+	parsed, configProblems := c.parseConfig(data, baseDir)
 	if len(configProblems) > 0 {
 		for _, problem := range configProblems {
 			location := problem.Path
@@ -57,8 +116,7 @@ func runGenerate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		}
 	}
 
-	layout := road.ResolveLayout(config)
-	channels, unreadable := road.Render(config, layout, options.width, options.height)
+	channels, unreadable := parsed.render(options.width, options.height)
 	if unreadable != nil {
 		reportError(stderr, unreadable.ConfigPath, unreadable.Cause.Error())
 		return exitRuntime
@@ -67,7 +125,7 @@ func runGenerate(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		reportError(stderr, "--out-dir", err.Error())
 		return exitRuntime
 	}
-	return writeJSON(stdout, stderr, newResult(config, layout, options, files))
+	return writeJSON(stdout, stderr, parsed.result(options, files))
 }
 
 func writeMaps(channels surface.Channels, options generateOptions, outDir string, files map[string]string) error {
@@ -97,6 +155,8 @@ func buildMap(kind mapKind, channels surface.Channels, normalFormat string) *ima
 		return texmap.AO(channels)
 	case mapORM:
 		return texmap.OcclusionRoughnessMetallic(channels)
+	case mapDetailAlbedo:
+		return texmap.DetailAlbedo(channels)
 	}
 	panic("no builder for the map " + kind.name)
 }

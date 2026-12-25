@@ -31,7 +31,10 @@ func (p imagePlacement) place(raster imageio.Raster) []float32 {
 
 	lastCellOnTheRoad := int(math.Ceil(p.grid.SizeU*cellsPerMeterU-floatingPointErrorMargin)) - 1
 	tapsU := resample.ImageTaps(p.grid.Width, p.grid.PixelU()*cellsPerMeterU, func(cell int) int {
-		return resample.Wrap(min(max(cell, 0), lastCellOnTheRoad), tile.Width)
+		if !p.grid.TileableU {
+			cell = min(max(cell, 0), lastCellOnTheRoad)
+		}
+		return resample.Wrap(cell, tile.Width)
 	})
 	tapsV := resample.ImageTaps(p.grid.Height, p.grid.PixelV()*cellsPerMeterV, func(cell int) int {
 		return resample.Wrap(cell, tile.Height)

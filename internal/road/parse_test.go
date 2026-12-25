@@ -16,6 +16,7 @@ var (
 	white = srgb.Color{R: 0xFF, G: 0xFF, B: 0xFF}
 
 	defaultSurface = surface.Config{
+		GrainMillimeters: surface.DefaultGrainMillimeters,
 		Color: surface.Color{
 			Source:            surface.ColorProcedural,
 			BaseColor:         srgb.Color{R: 0x4A, G: 0x48, B: 0x44},
@@ -92,7 +93,7 @@ func TestParseReadsEveryField(t *testing.T) {
 		"schemaVersion": 1,
 		"tileLengthMeters": 12.5,
 		"seed": -2147483648,
-		"surface": {"height": {"source": "none"}},
+		"surface": {"grainMillimeters": 4, "height": {"source": "none"}},
 		"leftShoulder": {"widthMeters": 0, "tint": -0.5},
 		"rightShoulder": {"widthMeters": 1.25, "tint": 0.5},
 		"lanes": [
@@ -142,6 +143,7 @@ func TestParseReadsEveryField(t *testing.T) {
 	}`)
 
 	wantSurface := defaultSurface
+	wantSurface.GrainMillimeters = 4
 	wantSurface.Height = surface.Height{Source: surface.HeightNone}
 	maskPath := filepath.Join(baseDir, "masks", "wear.png")
 	want := road.Config{
@@ -312,6 +314,7 @@ func TestParseReportsProblems(t *testing.T) {
 		{"tile length of 0", top(`"tileLengthMeters": 0`), []string{"tileLengthMeters"}},
 		{"tile length is a string", top(`"tileLengthMeters": "10"`), []string{"tileLengthMeters"}},
 		{"road area just above the limit", `{"schemaVersion": 1, "tileLengthMeters": 500.1, "leftShoulder": {"widthMeters": 0}, "rightShoulder": {"widthMeters": 0}, "lanes": [{"widthMeters": 4}], "lines": [{}, {}]}`, []string{"tileLengthMeters"}},
+		{"road area just above the limit of 2 mm grains", `{"schemaVersion": 1, "tileLengthMeters": 31.26, "surface": {"grainMillimeters": 2}, "leftShoulder": {"widthMeters": 0}, "rightShoulder": {"widthMeters": 0}, "lanes": [{"widthMeters": 4}], "lines": [{}, {}]}`, []string{"tileLengthMeters"}},
 		{"road width beyond the range of numbers", `{"schemaVersion": 1, "lanes": [{"widthMeters": 1e308}, {"widthMeters": 1e308}], "lines": [{}, {}, {}]}`, []string{"tileLengthMeters"}},
 		{"seed above the 32-bit range", top(`"seed": 2147483648`), []string{"seed"}},
 		{"seed below the 32-bit range", top(`"seed": -2147483649`), []string{"seed"}},

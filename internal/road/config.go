@@ -6,8 +6,6 @@ import (
 	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
 )
 
-const SchemaVersion = 1
-
 type Config struct {
 	TileLengthMeters float64
 	Seed             int32

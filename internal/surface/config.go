@@ -41,13 +41,20 @@ const (
 	NoiseConcrete  NoiseStyle = "concrete"
 )
 
+const (
+	DefaultGrainMillimeters = 8.0
+	minGrainMillimeters     = 1.0
+	maxGrainMillimeters     = 50.0
+)
+
 type Config struct {
-	ImageSizeMeters SizeUV
-	SeamBlend       SeamBlend
-	Color           Color
-	Height          Height
-	Smoothness      Scalar
-	AO              Scalar
+	GrainMillimeters float64
+	ImageSizeMeters  SizeUV
+	SeamBlend        SeamBlend
+	Color            Color
+	Height           Height
+	Smoothness       Scalar
+	AO               Scalar
 }
 
 type SizeUV struct {
@@ -100,6 +107,7 @@ func (c Config) UsesImage() bool {
 
 func Parse(object *configjson.Object, baseDir string) Config {
 	var config Config
+	config.GrainMillimeters = object.Number("grainMillimeters", DefaultGrainMillimeters, configjson.Between(minGrainMillimeters, maxGrainMillimeters))
 	config.Color = parseColor(object.Object("color"), baseDir)
 	config.Height = parseHeight(object.Object("height"), config.Color.Source, baseDir)
 	config.Smoothness = parseScalar(object.Object("smoothness"), baseDir)

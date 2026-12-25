@@ -8,39 +8,11 @@ import (
 	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
 )
 
-func TestFitToTile(t *testing.T) {
-	tests := []struct {
-		name       string
-		length     float64
-		tile       float64
-		wantFitted float64
-		wantOK     bool
-	}{
-		{"half of the tile", 5.0, 10.0, 5.0, true},
-		{"the whole tile", 10.0, 10.0, 10.0, true},
-		{"a third of the tile, rounded to 4 digits", 3.3333, 10.0, 10.0 / 3.0, true},
-		{"two repeats that are 1 mm too long", 5.0005, 10.0, 5.0, true},
-		{"two repeats that are 1 mm too short", 4.9995, 10.0, 5.0, true},
-		{"two repeats that are 1.2 mm too long", 5.0006, 10.0, 5.0006, false},
-		{"two repeats that are 1.2 mm too short", 4.9994, 10.0, 4.9994, false},
-		{"three quarters of the tile", 7.5, 10.0, 7.5, false},
-		{"longer than the tile", 15.0, 10.0, 15.0, false},
-		{"twice the tile", 20.0, 10.0, 20.0, false},
-	}
-	for _, test := range tests {
-		fitted, ok := road.FitToTile(test.length, test.tile)
-		if ok != test.wantOK {
-			t.Errorf("%s: ok = %v; want %v", test.name, ok, test.wantOK)
-		}
-		assertMeters(t, test.name+": fitted length", fitted, test.wantFitted)
-	}
-}
-
-func warningsOf(config road.Config, widthPixels int) []road.Warning {
+func warningsOf(config road.Config, widthPixels int) []surface.Warning {
 	return road.CheckWarnings(config, road.ResolveLayout(config), widthPixels)
 }
 
-func codesAndPaths(warnings []road.Warning) [][2]string {
+func codesAndPaths(warnings []surface.Warning) [][2]string {
 	result := [][2]string{}
 	for _, warning := range warnings {
 		result = append(result, [2]string{warning.Code, warning.Path})
@@ -77,7 +49,7 @@ func TestCheckWarningsReportsDashPeriodsThatDoNotDivideTheTile(t *testing.T) {
 
 	warnings := warningsOf(config, pixelsAcrossTenMeters)
 
-	want := []road.Warning{{
+	want := []surface.Warning{{
 		Code:    road.WarningDashPeriodMismatch,
 		Path:    "lines[1].strokes[0]",
 		Message: "dash period 7.5 m does not divide the tile length 10 m",
@@ -134,7 +106,7 @@ func TestCheckWarningsReportsSurfaceImageLengthsThatDoNotDivideTheTile(t *testin
 		{
 			"image length does not divide the tile",
 			surface.Config{ImageSizeMeters: surface.SizeUV{U: 3, V: 3}, Color: surface.Color{Source: surface.ColorImage}},
-			[][2]string{{road.WarningSurfaceImageLengthMismatch, "surface.imageSizeMeters.v"}},
+			[][2]string{{surface.WarningImageLengthMismatch, "surface.imageSizeMeters.v"}},
 		},
 		{
 			"image size is not used without an image",

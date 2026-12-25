@@ -54,7 +54,7 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 func surfaceFittedToTile(config Config) surface.Config {
 	fitted := config.Surface
 	if fitted.UsesImage() {
-		fitted.ImageSizeMeters.V, _ = FitToTile(fitted.ImageSizeMeters.V, config.TileLengthMeters)
+		fitted.ImageSizeMeters.V, _ = surface.FitToTile(fitted.ImageSizeMeters.V, config.TileLengthMeters)
 	}
 	return fitted
 }

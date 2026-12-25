@@ -51,7 +51,7 @@ func paintedStrokes(config Config, layout Layout, grid surface.Grid) ([]paintedS
 				thicknessMillimeters: float32(weathering.PaintThicknessMillimeters * stroke.PaintThicknessFactor),
 			}
 			if stroke.Type == StrokeDashed {
-				period, _ := FitToTile(stroke.DashLengthMeters+stroke.DashGapMeters, config.TileLengthMeters)
+				period, _ := surface.FitToTile(stroke.DashLengthMeters+stroke.DashGapMeters, config.TileLengthMeters)
 				if gapRemainsAfterFitting := period > stroke.DashLengthMeters; gapRemainsAfterFitting {
 					dashes := dashPattern{periodMeters: period, lengthMeters: stroke.DashLengthMeters, offsetMeters: stroke.DashOffsetMeters}
 					paint.rows = dashes.rows(grid, paint.edgeMeters)
@@ -79,7 +79,7 @@ type wearMask struct {
 }
 
 func newWearMask(raster imageio.Raster, config WearMask, stroke Span, tileLengthMeters float64, grid surface.Grid) *wearMask {
-	lengthMeters, _ := FitToTile(config.LengthMeters, tileLengthMeters)
+	lengthMeters, _ := surface.FitToTile(config.LengthMeters, tileLengthMeters)
 	rowsPerPixel := grid.PixelV() / lengthMeters * float64(raster.Height)
 	return &wearMask{
 		raster:        raster,
