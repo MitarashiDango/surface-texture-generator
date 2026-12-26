@@ -65,6 +65,44 @@ roadtex generate-surface --config ground.json --out-dir out --maps normal,detail
 1. Detail Albedo x2 に `_detailAlbedo.png` を、Secondary Maps の Normal Map に `_normal.png` を設定します。
 2. Secondary Maps の Tiling で、X に `roadWidthMeters / sizeMeters.u`、Y に `tileLengthMeters / sizeMeters.v` を設定します。各値は、`generate` と `generate-surface` が出力する JSON で確認できます。
 
+### 下地のムラ
+
+`surface.variations` を指定すると、下地の色と Smoothness に粒より大きいムラを重ねます。`generate` と `generate-surface` のどちらでも指定でき、画像から作成した下地にも適用できます。省略した場合、ムラは適用されません。
+
+次の例では、30 cm 前後の染み、2 m 前後の広いムラ、進行方向に伸びる筋の 3 種類を重ねます。
+
+```json
+"surface": {
+  "variations": [
+    { "sizeMeters": { "u": 0.3, "v": 0.3 }, "colorStrength": 0.03, "smoothnessStrength": 0.012 },
+    { "sizeMeters": { "u": 2.0, "v": 2.5 }, "colorStrength": 0.025, "smoothnessStrength": 0.01 },
+    { "sizeMeters": { "u": 0.1, "v": 2.5 }, "colorStrength": 0.02 }
+  ]
+}
+```
+
+| 項目 | 既定値 | 内容 |
+|---|---|---|
+| `sizeMeters` | 必須 | ムラの大きさ (`u`、`v` とも 0.1 m 以上)。明るい部分と暗い部分が入れ替わる間隔の平均 |
+| `colorStrength` | 0 | 明るさの変化の強さ (0〜1)。0.03 では、明るさ (リニア値) の標準偏差が平均の約 3 % |
+| `smoothnessStrength` | 0 | Smoothness の変化の強さ (-1〜1)。0.012 では、標準偏差が約 0.012 |
+
+プリセット `mountain-no-overtaking-varied` は、`mountain-no-overtaking` にこの例のムラを追加した設定です。
+
+`smoothnessStrength` が正の場合は明るい部分ほど Smoothness が高くなり、負の場合は低くなります。
+
+ムラを重ねても、明るさと Smoothness の平均は変わりません。ただし、強さが大きく、明るさや Smoothness が 0〜1 の範囲を超える部分は 0〜1 に切り詰められます。この場合は平均が変わり、実際の変化の強さも指定より小さくなります。
+
+ムラは、タイルを並べたときに境界でつながるように生成されます。そのため、ムラの大きさはわずかに調整されます。また、タイルの大きさ (`generate` では道路の幅とタイルの長さ) に比べて大きいムラは、次のようになります。
+
+| ムラの大きさ | ムラの現れ方 |
+|---|---|
+| `u` と `v` の両方がタイルと同程度 | 指定より弱くなり、強さがシード値によって変わる |
+| `u` と `v` の一方のみがタイルより大きい | その方向の端から端まで続く筋になる |
+| `u` と `v` の両方がタイルより大きい | ほとんど現れない |
+
+ムラを強くするほど、タイルを並べたときの繰り返しが遠景で目立ちます。
+
 ## テスト
 
 ```sh

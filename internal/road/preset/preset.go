@@ -12,6 +12,7 @@ var names = []string{
 	"narrow-15-lane",
 	"single-lane",
 	"no-lane-markings",
+	"mountain-no-overtaking-varied",
 }
 
 func Names() []string {

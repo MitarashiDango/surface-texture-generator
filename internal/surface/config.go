@@ -45,6 +45,10 @@ const (
 	DefaultGrainMillimeters = 8.0
 	minGrainMillimeters     = 1.0
 	maxGrainMillimeters     = 50.0
+
+	// minVariationSizeMeters - ムラ生成用格子のセルはムラの大きさの約 11 分の 1 になる。
+	// 0.1 m 未満を許容するとセルが 8 mm の粒より細かくなり、面積の上限で抑えているメモリー使用量を超える。
+	minVariationSizeMeters = 0.1
 )
 
 type Config struct {
@@ -55,6 +59,13 @@ type Config struct {
 	Height           Height
 	Smoothness       Scalar
 	AO               Scalar
+	Variations       []Variation
+}
+
+type Variation struct {
+	SizeMeters         SizeUV
+	ColorStrength      float64
+	SmoothnessStrength float64
 }
 
 type SizeUV struct {
@@ -112,6 +123,7 @@ func Parse(object *configjson.Object, baseDir string) Config {
 	config.Height = parseHeight(object.Object("height"), config.Color.Source, baseDir)
 	config.Smoothness = parseScalar(object.Object("smoothness"), baseDir)
 	config.AO = parseScalar(object.Object("ao"), baseDir)
+	config.Variations = parseVariations(object.Array("variations"))
 
 	if !config.UsesImage() {
 		object.Ignore("imageSizeMeters", "seamBlend")
@@ -227,4 +239,21 @@ func parseScalar(object *configjson.Object, baseDir string) Scalar {
 	}
 	object.Ignore("image")
 	return Scalar{Source: ScalarProcedural}
+}
+
+func parseVariations(array *configjson.Array) []Variation {
+	var variations []Variation
+	for i := range array.Len() {
+		object := array.Object(i)
+		size := object.RequiredObject("sizeMeters")
+		variations = append(variations, Variation{
+			SizeMeters: SizeUV{
+				U: size.RequiredNumber("u", configjson.AtLeast(minVariationSizeMeters)),
+				V: size.RequiredNumber("v", configjson.AtLeast(minVariationSizeMeters)),
+			},
+			ColorStrength:      object.Number("colorStrength", 0, configjson.Between(0, 1)),
+			SmoothnessStrength: object.Number("smoothnessStrength", 0, configjson.Between(-1, 1)),
+		})
+	}
+	return variations
 }

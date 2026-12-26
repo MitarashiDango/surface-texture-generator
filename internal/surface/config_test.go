@@ -201,6 +201,25 @@ func TestParseHeightSources(t *testing.T) {
 	}
 }
 
+func TestParseVariationsWithStrengthsThatDefaultToZero(t *testing.T) {
+	config, problems := parseSurface(t, t.TempDir(), `{
+		"variations": [
+			{"sizeMeters": {"u": 0.1, "v": 2.5}, "colorStrength": 1, "smoothnessStrength": -1},
+			{"sizeMeters": {"u": 3, "v": 0.1}, "colorStrength": 0, "smoothnessStrength": 1},
+			{"sizeMeters": {"u": 0.3, "v": 0.3}}
+		]
+	}`)
+
+	want := []surface.Variation{
+		{SizeMeters: surface.SizeUV{U: 0.1, V: 2.5}, ColorStrength: 1, SmoothnessStrength: -1},
+		{SizeMeters: surface.SizeUV{U: 3, V: 0.1}, ColorStrength: 0, SmoothnessStrength: 1},
+		{SizeMeters: surface.SizeUV{U: 0.3, V: 0.3}},
+	}
+	if len(problems) != 0 || !reflect.DeepEqual(config.Variations, want) {
+		t.Errorf("variations = %+v, problems = %v; want %+v without problems", config.Variations, problems, want)
+	}
+}
+
 func TestParseIgnoresFieldsOfSourcesThatAreNotSelected(t *testing.T) {
 	_, problems := parseSurface(t, t.TempDir(), `{
 		"imageSizeMeters": {"u": -1},
@@ -276,6 +295,17 @@ func TestParseReportsProblems(t *testing.T) {
 		{"height image with a negative range", `{` + size + `, "height": {"source": "image", "image": {"path": "h.png"}, "rangeMillimeters": -0.001}}`, []string{"surface.height.rangeMillimeters"}},
 		{"luminance height with a negative range", `{` + size + `, ` + imageColor + `, "height": {"source": "luminance", "rangeMillimeters": -0.001}}`, []string{"surface.height.rangeMillimeters"}},
 		{"ao image with invert that is not a boolean", `{` + size + `, "ao": {"source": "image", "image": {"path": "a.png", "invert": 1}}}`, []string{"surface.ao.image.invert"}},
+		{"variations is not an array", `{"variations": {}}`, []string{"surface.variations"}},
+		{"variation is not an object", `{"variations": [5]}`, []string{"surface.variations[0]"}},
+		{"variation without size", `{"variations": [{"colorStrength": 0.1}]}`, []string{"surface.variations[0].sizeMeters"}},
+		{"variation size without v", `{"variations": [{"sizeMeters": {"u": 1}}]}`, []string{"surface.variations[0].sizeMeters.v"}},
+		{"variation width below 0.1 m", `{"variations": [{"sizeMeters": {"u": 0.099, "v": 1}}]}`, []string{"surface.variations[0].sizeMeters.u"}},
+		{"length of the second variation below 0.1 m", `{"variations": [{"sizeMeters": {"u": 1, "v": 1}}, {"sizeMeters": {"u": 1, "v": 0.099}}]}`, []string{"surface.variations[1].sizeMeters.v"}},
+		{"negative color strength of a variation", `{"variations": [{"sizeMeters": {"u": 1, "v": 1}, "colorStrength": -0.001}]}`, []string{"surface.variations[0].colorStrength"}},
+		{"color strength of a variation above 1", `{"variations": [{"sizeMeters": {"u": 1, "v": 1}, "colorStrength": 1.001}]}`, []string{"surface.variations[0].colorStrength"}},
+		{"smoothness strength of a variation below -1", `{"variations": [{"sizeMeters": {"u": 1, "v": 1}, "smoothnessStrength": -1.001}]}`, []string{"surface.variations[0].smoothnessStrength"}},
+		{"smoothness strength of a variation above 1", `{"variations": [{"sizeMeters": {"u": 1, "v": 1}, "smoothnessStrength": 1.001}]}`, []string{"surface.variations[0].smoothnessStrength"}},
+		{"unknown field in a variation", `{"variations": [{"sizeMeters": {"u": 1, "v": 1}, "extra": 1}]}`, []string{"surface.variations[0].extra"}},
 	}
 	for _, test := range tests {
 		_, problems := parseSurface(t, t.TempDir(), test.surfaceJSON)

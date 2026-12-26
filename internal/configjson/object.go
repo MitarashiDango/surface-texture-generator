@@ -324,6 +324,13 @@ var (
 	NonNegative = Constraint{"must be 0 or greater", func(value float64) bool { return value >= 0 }}
 )
 
+func AtLeast(low float64) Constraint {
+	return Constraint{
+		requirement: fmt.Sprintf("must be %g or greater", low),
+		holds:       func(value float64) bool { return value >= low },
+	}
+}
+
 func Between(low, high float64) Constraint {
 	return Constraint{
 		requirement: fmt.Sprintf("must be from %g to %g", low, high),

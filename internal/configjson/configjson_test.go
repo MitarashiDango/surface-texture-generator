@@ -226,6 +226,8 @@ func TestNumberConstraints(t *testing.T) {
 		{"positive rejects a negative value", configjson.Positive, "-0.001", false},
 		{"non-negative accepts 0", configjson.NonNegative, "0", true},
 		{"non-negative rejects a negative value", configjson.NonNegative, "-0.001", false},
+		{"at-least accepts the lower bound", configjson.AtLeast(0.1), "0.1", true},
+		{"at-least rejects a value below the lower bound", configjson.AtLeast(0.1), "0.099", false},
 		{"between accepts the lower bound", configjson.Between(-0.5, 0.5), "-0.5", true},
 		{"between accepts the upper bound", configjson.Between(-0.5, 0.5), "0.5", true},
 		{"between rejects a value below the lower bound", configjson.Between(-0.5, 0.5), "-0.501", false},

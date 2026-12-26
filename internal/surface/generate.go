@@ -91,6 +91,7 @@ func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFail
 	if failure != nil {
 		return Channels{}, failure
 	}
+	applyVariations(config.Variations, seed, channels)
 	return channels, nil
 }
 

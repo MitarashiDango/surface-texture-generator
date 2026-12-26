@@ -24,6 +24,7 @@ const (
 	streamUniformGrains  randomStream = 400
 	streamSmoothness     randomStream = 600
 	streamAO             randomStream = 700
+	streamVariations     randomStream = 800
 )
 
 type randomSource struct {

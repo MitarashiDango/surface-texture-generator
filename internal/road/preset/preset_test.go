@@ -67,6 +67,7 @@ func TestNamesListsThePresetsInTheDocumentedOrder(t *testing.T) {
 		"narrow-15-lane",
 		"single-lane",
 		"no-lane-markings",
+		"mountain-no-overtaking-varied",
 	}
 	if got := preset.Names(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Names() = %v; want %v", got, want)
@@ -160,6 +161,19 @@ func TestPresetsDefineTheDocumentedRoads(t *testing.T) {
 	}
 }
 
+func TestVariedPresetDiffersFromItsPlainPresetOnlyByTheVariations(t *testing.T) {
+	want := load(t, "mountain-no-overtaking")
+	want.Surface.Variations = []surface.Variation{
+		{SizeMeters: surface.SizeUV{U: 0.3, V: 0.3}, ColorStrength: 0.03, SmoothnessStrength: 0.012},
+		{SizeMeters: surface.SizeUV{U: 2.0, V: 2.5}, ColorStrength: 0.025, SmoothnessStrength: 0.01},
+		{SizeMeters: surface.SizeUV{U: 0.1, V: 2.5}, ColorStrength: 0.02},
+	}
+
+	if got := load(t, "mountain-no-overtaking-varied"); !reflect.DeepEqual(got, want) {
+		t.Errorf("mountain-no-overtaking-varied:\ngot  %+v\nwant %+v", got, want)
+	}
+}
+
 func TestPresetsHaveTheDocumentedRoadWidthAndNoWarnings(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -171,6 +185,7 @@ func TestPresetsHaveTheDocumentedRoadWidthAndNoWarnings(t *testing.T) {
 		{"narrow-15-lane", 4.80},
 		{"single-lane", 4.30},
 		{"no-lane-markings", 4.50},
+		{"mountain-no-overtaking-varied", 7.95},
 	}
 	for _, test := range tests {
 		config := load(t, test.name)
