@@ -108,7 +108,7 @@ func TestLayerWithoutStonesLeavesTheSurfaceBelowUnchanged(t *testing.T) {
 		ao:                0.9,
 	}
 
-	sample, covered := model.cover(below, &withoutStones, 0.05, 0.04, 0)
+	sample, covered := model.cover(below, &withoutStones, 0.05, 0.04, 0, 0)
 
 	if covered || sample != below {
 		t.Errorf("the layer covers the surface: %v, and changes it from %+v to %+v; want it uncovered and unchanged", covered, below, sample)

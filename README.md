@@ -6,7 +6,7 @@
 
 道路テクスチャー向けの実行ファイル `roadtex` を提供します。区画線のない下地のみのテクスチャーも生成できます。
 
-下地は手続き生成と画像 (PNG、JPEG、TGA) のどちらからでも作成できます。画像は継ぎ目が出ないように加工したうえで、実寸に合わせて並べます。下地の上には区画線 (実線、破線) と、劣化 (摩耗、退色、タイヤ跡、濡れた路面) を重ねます。区画線の摩耗は画像 (摩耗マスク) で場所ごとに変えられます。
+下地は手続き生成と画像 (PNG、JPEG、TGA) のどちらからでも作成できます。画像は継ぎ目が出ないように加工したうえで、実寸に合わせて並べます。下地の上には区画線 (実線、破線) と、劣化 (摩耗、退色、タイヤ跡、油汚れ、濡れた路面) を重ねます。区画線の摩耗は画像 (摩耗マスク) で場所ごとに変えられます。
 
 ## ビルド
 
@@ -148,6 +148,69 @@ Normal に現れる凹凸は、石 1 個 (`grainMillimeters`) に当たるピク
 | `u` と `v` の両方がタイルより大きい | ほとんど現れない |
 
 ムラを強くするほど、タイルを並べたときの繰り返しが遠景で目立ちます。
+
+### タイヤ跡の変化と油汚れ
+
+`generate` の設定で `weathering.tireTrackWear` を 0 より大きくすると、各車線にタイヤ跡が 2 本現れます。`weathering.tireTrack` に次の項目を追加すると、タイヤ跡を蛇行させたり、タイヤが通る場所の Smoothness、凹凸、高さ、石の露出度を変えたりできます。`weathering.oilStain` を指定すると、車線の中央に油汚れの帯が現れます。省略した項目の変化は適用されません。
+
+```json
+"weathering": {
+  "tireTrackWear": 0.6,
+  "tireTrack": {
+    "wanderMeters": 0.15,
+    "unevenness": 0.8,
+    "smoothnessBoost": 0.10,
+    "flattening": 0.3,
+    "rutDepthMillimeters": 10.0,
+    "exposureBoost": 0.3
+  },
+  "oilStain": 0.6
+}
+```
+
+| 項目 | 既定値 | 内容 |
+|---|---|---|
+| `tireTrack.wanderMeters` | 0 | タイヤ跡の中心が左右に動く最大距離 (m、0 以上) |
+| `tireTrack.unevenness` | 0 | 濃さのムラの強さ (0〜1)。1 では、濃さが場所によって 0〜2 倍の範囲で変わる |
+| `tireTrack.smoothnessBoost` | 0 | Smoothness に加算する量 (0〜1) |
+| `tireTrack.flattening` | 0 | 凹凸を減らす割合 (0〜1)。AO も同じ割合で 1 に近づく |
+| `tireTrack.rutDepthMillimeters` | 0 | 轍 (わだち) の深さ (mm、0 以上) |
+| `tireTrack.exposureBoost` | 0 | 石の露出度 (`surface.height.exposure`) に加算する量 (0〜1)。`surface.height.source` が `stones` の場合のみ有効 |
+| `oilStain` | 0 | 油汚れの濃さ (0〜1)。すべての車線に同じ強さで現れる |
+
+プリセット `mountain-no-overtaking-tire-tracks` は、`mountain-no-overtaking` の `tireTrackWear` を 0.6 に変更し、この例の項目のうち `exposureBoost` 以外を追加した設定です。
+
+`smoothnessBoost`、`flattening`、`rutDepthMillimeters`、`exposureBoost` は、タイヤ跡の濃さが 1 の場所での値です。変化量は濃さに比例します。濃さは、`tireTrackWear` と車線の `tireTrackWearBoost` の合計 (上限 1) をタイヤ跡の中心値とし、中心から離れるほど小さくなります。合計が 0 の車線には、`oilStain` 以外の変化は現れません。
+
+車線の `tireTrack` は、その車線で `weathering.tireTrack` の代わりに使用されます。車線の `tireTrack` で省略した上記の項目は 0 になり、`weathering.tireTrack` の値は引き継がれません。
+
+油汚れは、色を暗くするほか、Smoothness を上げます。`surface.height.source` が `stones` の場合は、石の露出度も下げます。`oilStain` が 1 の場合、Smoothness は最大 0.08 上がり、露出度は最大 0.35 下がります。
+
+蛇行、ムラ、油汚れは、タイルを並べたときに V 方向 (進行方向) の境界でつながるように生成されます。タイルの長さが短い場合は、次の変化が V 方向に現れなくなります。
+
+| タイルの長さ | V 方向に現れなくなる変化 |
+|---|---|
+| 4.95 m 未満 | 蛇行。タイヤ跡の中心位置が、タイル全体で一様にずれる |
+| 4.5 m 未満 | `unevenness` のうち、幅の広いムラ |
+| 3.75 m 未満 | `unevenness` の細い筋のムラと、油汚れのムラ |
+
+轍は、Normal の傾きとしてのみ現れます。高さのマップは出力されず、轍によってほかのマップが変わることもありません。タイヤ跡の幅 (`tireTrack.widthMeters`) が既定値の 1.08 m の場合は、轍の傾きも、蛇行による色の変化もわずかです。`mountain-no-overtaking-varied` の `tireTrackWear` を 0.6 に変更し、1 項目のみを追加して 1024 × 1024 で生成した実測では、変化は次のとおりでした。
+
+| 追加した項目 | 変化したマップ | 最大変化量 (0〜255 の階調) |
+|---|---|---|
+| `rutDepthMillimeters`: 3.0 | Normal のみ | 1 |
+| `rutDepthMillimeters`: 10.0 | Normal のみ | 3 |
+| `wanderMeters`: 0.05 | Albedo のみ | 2 |
+| `wanderMeters`: 0.15 | Albedo のみ | 6 |
+
+`unevenness` のムラは、轍の深さには反映されません。`tireTrackMarkingWearStrength` による区画線の摩耗には、蛇行とムラのどちらも反映されません。
+
+最初の設定例のように項目を追加すると、生成時間が長くなります。プリセットの `tireTrackWear` を 0.6 に変更し、4096 × 4096 で 7〜8 回ずつ生成した実測では、生成時間は次の範囲でした。
+
+| プリセット | 追加項目を省略した場合 | 設定例の項目を追加した場合 |
+|---|---|---|
+| `mountain-no-overtaking` | 3.5〜3.8 秒 | 4.2〜4.8 秒 |
+| `mountain-no-overtaking-stones` | 11.9〜16.4 秒 | 16.0〜18.2 秒 |
 
 ## テスト
 

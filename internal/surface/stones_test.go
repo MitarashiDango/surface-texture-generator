@@ -107,6 +107,14 @@ func leftHalfOf(values []float32, width int) []float32 {
 	return result
 }
 
+func rightHalfOf(values []float32, width int) []float32 {
+	var result []float32
+	for start := 0; start < len(values); start += width {
+		result = append(result, values[start+width/2:start+width]...)
+	}
+	return result
+}
+
 func TestStonesDoNotDependOnTheNumberOfWorkers(t *testing.T) {
 	previous := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(previous)
@@ -313,6 +321,76 @@ func TestExposureWearsDownTheHighestStones(t *testing.T) {
 
 	if covered-partlyExposed < 0.05 || partlyExposed-exposed < 0.05 {
 		t.Errorf("the highest stone rises to %v, %v and %v mm at exposure 0, 0.5 and 1; want each at least 0.05 mm lower than the one before", covered, partlyExposed, exposed)
+	}
+}
+
+func generateWithExposureChange(t *testing.T, config surface.Config, grid surface.Grid, change surface.ExposureChange) surface.Channels {
+	t.Helper()
+	channels, failure := surface.GenerateWithExposureChange(config, seed, grid, change)
+	if failure != nil {
+		t.Fatalf("GenerateWithExposureChange failed at %s: %v", failure.ConfigPath, failure.Cause)
+	}
+	return channels
+}
+
+func onTheRightHalf(width int, change float64) surface.ExposureChange {
+	return func(x, _ int) float64 {
+		if x < width/2 {
+			return 0
+		}
+		return change
+	}
+}
+
+func TestExposureChangeAddsToTheExposureOfEachPixel(t *testing.T) {
+	tests := []struct {
+		name                   string
+		change, wantOnTheRight float64
+	}{
+		{"raised", 0.2, 0.9},
+		{"lowered", -0.3, 0.4},
+		{"raised beyond 1", 0.5, 1},
+		{"lowered below 0", -0.9, 0},
+	}
+	grid := quarterMeterOfOneMillimeterPixels
+	unchanged := generate(t, stoneSurface(), seed, grid)
+	for _, test := range tests {
+		evenlyExposed := stoneSurface()
+		evenlyExposed.Height.Exposure = test.wantOnTheRight
+		wantOnTheRight := generate(t, evenlyExposed, seed, grid)
+
+		channels := generateWithExposureChange(t, stoneSurface(), grid, onTheRightHalf(grid.Width, test.change))
+
+		if difference := largestDifference(leftHalfOf(channels.HeightMillimeters, grid.Width), leftHalfOf(unchanged.HeightMillimeters, grid.Width)); difference != 0 {
+			t.Errorf("%s: the height of the pixels without a change differs by up to %v mm", test.name, difference)
+		}
+		if difference := largestDifference(rightHalfOf(channels.HeightMillimeters, grid.Width), rightHalfOf(wantOnTheRight.HeightMillimeters, grid.Width)); difference > 1e-5 {
+			t.Errorf("%s: the height differs from that at exposure %v by up to %v mm", test.name, test.wantOnTheRight, difference)
+		}
+	}
+}
+
+func TestExposureChangeRevealsTheHueOfTheStones(t *testing.T) {
+	grid := quarterMeterOfOneMillimeterPixels
+	covered := stoneSurface()
+	covered.Height.Exposure = 0
+
+	colors := generateWithExposureChange(t, covered, grid, onTheRightHalf(grid.Width, 0.3)).Color
+
+	hue := ratioOf(linearBlue(colors), linearRed(colors))
+	unchanged, exposed := standardDeviationOf(leftHalfOf(hue, grid.Width)), standardDeviationOf(rightHalfOf(hue, grid.Width))
+	if unchanged > 1e-5 || exposed < 0.01 {
+		t.Errorf("the ratio of blue to red deviates by %v without a change and by %v where the exposure is raised by 0.3; want 0 and at least 0.01", unchanged, exposed)
+	}
+}
+
+func TestExposureChangeHasNoEffectWithoutStones(t *testing.T) {
+	unchanged := generate(t, proceduralSurface(), seed, tenMillimeterPixels)
+
+	channels := generateWithExposureChange(t, proceduralSurface(), tenMillimeterPixels, func(_, _ int) float64 { return 1 })
+
+	if !reflect.DeepEqual(channels, unchanged) {
+		t.Error("the exposure change changed the channels of a surface without stones")
 	}
 }
 

@@ -71,7 +71,6 @@ type stoneModel struct {
 	grainMeters                float64
 	outline, drift, sand, dust valueNoise
 	coarseStones, fineStones   stoneLayer
-	exposure                   float64
 	brightShare, darkShare     float64
 }
 
@@ -99,7 +98,7 @@ type stoneChannels struct {
 	ao                []float32
 }
 
-func newStoneChannels(config Config, seed int32, grid Grid) stoneChannels {
+func newStoneChannels(config Config, seed int32, grid Grid, change ExposureChange) stoneChannels {
 	model := newStoneModel(config, seed, grid)
 	samplesU := samplesPerPixel(grid.PixelU(), model.coarseStones.lattice.cellU)
 	samplesV := samplesPerPixel(grid.PixelV(), model.coarseStones.lattice.cellV)
@@ -110,12 +109,16 @@ func newStoneChannels(config Config, seed int32, grid Grid) stoneChannels {
 	tones := make([]srgb.LinearRGB, pixels)
 	parallel.Rows(grid.Height, func(y int) {
 		for x := range grid.Width {
+			exposure := config.Height.Exposure
+			if change != nil {
+				exposure = min(max(exposure+change(x, y), 0), 1)
+			}
 			var sum stoneSample
 			for j := range samplesV {
 				v := (float64(y) + (float64(j)+0.5)/float64(samplesV)) * grid.PixelV()
 				for i := range samplesU {
 					u := (float64(x) + (float64(i)+0.5)/float64(samplesU)) * grid.PixelU()
-					sample := model.sampleAt(u, v)
+					sample := model.sampleAt(u, v, exposure)
 					sum.heightMillimeters += sample.heightMillimeters
 					sum.tone = sum.tone.Add(sample.tone)
 					sum.smoothness += sample.smoothness
@@ -187,13 +190,12 @@ func newStoneModel(config Config, seed int32, grid Grid) stoneModel {
 		dust:         noise(streamDust, dustSize),
 		coarseStones: layer(streamCoarseStones, 1, coarseStoneShare, coarseStoneRiseMillimeters),
 		fineStones:   layer(streamFineStones, fineStoneSize, fineStoneShare, fineStoneRiseMillimeters),
-		exposure:     config.Height.Exposure,
 		brightShare:  config.Color.BrightSpeckAmount,
 		darkShare:    config.Color.DarkSpeckAmount,
 	}
 }
 
-func (m *stoneModel) sampleAt(u, v float64) stoneSample {
+func (m *stoneModel) sampleAt(u, v, exposure float64) stoneSample {
 	sand, _ := m.sand.at(u, v)
 	dust, _ := m.dust.at(u, v)
 	tone := float32(binderTone * (1 + sandInBinderTone*sand + dustInBinderTone*dust))
@@ -208,14 +210,14 @@ func (m *stoneModel) sampleAt(u, v float64) stoneSample {
 	driftU, driftV := m.drift.at(u, v)
 	shiftedU := u + (shiftU*largestOutlineShift+driftU*largestDrift)*m.grainMeters
 	shiftedV := v + (shiftV*largestOutlineShift+driftV*largestDrift)*m.grainMeters
-	sample, covered := m.cover(binder, &m.coarseStones, shiftedU, shiftedV, dust)
+	sample, covered := m.cover(binder, &m.coarseStones, shiftedU, shiftedV, dust, exposure)
 	if !covered {
-		sample, _ = m.cover(sample, &m.fineStones, shiftedU, shiftedV, dust)
+		sample, _ = m.cover(sample, &m.fineStones, shiftedU, shiftedV, dust, exposure)
 	}
 	return sample
 }
 
-func (m *stoneModel) cover(below stoneSample, layer *stoneLayer, u, v, dust float64) (sample stoneSample, covered bool) {
+func (m *stoneModel) cover(below stoneSample, layer *stoneLayer, u, v, dust, exposure float64) (sample stoneSample, covered bool) {
 	nearest := layer.nearestStone(u, v, m.grainMeters*layer.size)
 	if nearest.distanceInside <= 0 {
 		occlusion := float32(math.Exp(nearest.distanceInside / occlusionWidth))
@@ -230,11 +232,11 @@ func (m *stoneModel) cover(below stoneSample, layer *stoneLayer, u, v, dust floa
 
 	tilt := (stone.slopeU*nearest.fromCenterU + stone.slopeV*nearest.fromCenterV) * DefaultGrainMillimeters
 	rise := layer.riseMillimeters*(1+dustOnStoneRise*dust) + layer.size*(stone.riseOffsetMillimeters+tilt)
-	if wornRise := layer.riseMillimeters * (unwornRiseRatio - wornRiseRatioPerExposure*m.exposure); rise > wornRise {
+	if wornRise := layer.riseMillimeters * (unwornRiseRatio - wornRiseRatioPerExposure*exposure); rise > wornRise {
 		rise = wornRise + (rise-wornRise)*reliefLeftByWear
 	}
 
-	exposed := float32(smoothstep(exposureStart, exposureEnd, fromEdge) * min(m.exposure*stone.exposureGain, 1))
+	exposed := float32(smoothstep(exposureStart, exposureEnd, fromEdge) * min(exposure*stone.exposureGain, 1))
 	film := srgb.LinearRGB{R: filmTone, G: filmTone, B: filmTone}
 	top := film.Scale(1 - exposed).Add(stone.tone.Scale(exposed * float32(1+dustOnStoneTone*dust)))
 

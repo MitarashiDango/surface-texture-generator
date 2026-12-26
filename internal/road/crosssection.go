@@ -50,8 +50,7 @@ type segment struct {
 }
 
 type column struct {
-	tireTracks tireTrackEffect
-	segments   []segment
+	segments []segment
 }
 
 type crossSection struct {
@@ -61,7 +60,7 @@ type crossSection struct {
 	paintWearPerTireTrackStrength float64
 }
 
-func newCrossSection(config Config, layout Layout, grid surface.Grid) (crossSection, *imageio.LoadFailure) {
+func newCrossSection(config Config, layout Layout, grid surface.Grid, tracks []tireTrack) (crossSection, *imageio.LoadFailure) {
 	strokes, failure := paintedStrokes(config, layout, grid)
 	if failure != nil {
 		return crossSection{}, failure
@@ -69,7 +68,7 @@ func newCrossSection(config Config, layout Layout, grid surface.Grid) (crossSect
 	return crossSection{
 		areas:                         tintedAreas(config, layout),
 		strokes:                       strokes,
-		tireTracks:                    tireTracks(config, layout),
+		tireTracks:                    tracks,
 		paintWearPerTireTrackStrength: config.Weathering.TireTrackMarkingWearStrength,
 	}, nil
 }
@@ -94,15 +93,14 @@ func (c crossSection) columns(grid surface.Grid) []column {
 	columns := make([]column, grid.Width)
 	for x := range columns {
 		start, end := float64(x)*pixelU, float64(x+1)*pixelU
-		tireTracks := tireTrackEffectBetween(c.tireTracks, start, end)
-		columns[x].tireTracks = tireTracks
+		tireTrackStrength := strengthWithoutWander(c.tireTracks, x)
 
 		from := start
 		for _, to := range append(boundariesInside(boundaries, start, end), end) {
 			columns[x].segments = append(columns[x].segments, segment{
 				share:  float32((to - from) / pixelU),
 				tint:   c.tintAt((from + to) / 2),
-				layers: c.layersBetween(from, to, tireTracks.strength),
+				layers: c.layersBetween(from, to, tireTrackStrength),
 			})
 			from = to
 		}

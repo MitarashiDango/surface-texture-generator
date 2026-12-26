@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "tileLengthMeters": 10.0,
+  "seed": 42,
+  "surface": {
+    "color": {
+      "source": "procedural",
+      "baseColor": "#4A4844",
+      "brightSpeckAmount": 0.015,
+      "darkSpeckAmount": 0.008
+    },
+    "height": { "source": "noise", "style": "standard", "intensity": 1.0 },
+    "smoothness": { "source": "procedural" },
+    "ao": { "source": "procedural" }
+  },
+  "leftShoulder": { "widthMeters": 0.75, "tint": 0.04 },
+  "rightShoulder": { "widthMeters": 0.75, "tint": 0.04 },
+  "lanes": [
+    { "label": "Lane (forward)", "widthMeters": 3.0, "tireTrackWearBoost": 0.0 },
+    { "label": "Lane (oncoming)", "widthMeters": 3.0, "tireTrackWearBoost": 0.0 }
+  ],
+  "lines": [
+    {
+      "label": "Left Edge",
+      "strokes": [
+        { "type": "solid", "color": "#FFFFFF", "widthMeters": 0.15, "paintThicknessFactor": 1.0 }
+      ],
+      "spacingsMeters": []
+    },
+    {
+      "label": "Center (Yellow Solid)",
+      "strokes": [
+        { "type": "solid", "color": "#E8A820", "widthMeters": 0.15, "paintThicknessFactor": 1.0 }
+      ],
+      "spacingsMeters": []
+    },
+    {
+      "label": "Right Edge",
+      "strokes": [
+        { "type": "solid", "color": "#FFFFFF", "widthMeters": 0.15, "paintThicknessFactor": 1.0 }
+      ],
+      "spacingsMeters": []
+    }
+  ],
+  "weathering": {
+    "lineWear": 0.15,
+    "lineFade": 0.08,
+    "lineEdgeFade": 0.08,
+    "lineEdgeFadeWidthMillimeters": 8.0,
+    "tireTrackWear": 0.6,
+    "tireTrackMarkingWearStrength": 0.5,
+    "tireTrack": {
+      "widthMeters": 1.08,
+      "spacingMeters": 1.70,
+      "color": "#0D0D0F",
+      "opacity": 0.30,
+      "wanderMeters": 0.15,
+      "unevenness": 0.8,
+      "smoothnessBoost": 0.10,
+      "flattening": 0.3,
+      "rutDepthMillimeters": 10.0
+    },
+    "oilStain": 0.6,
+    "wetSurface": false,
+    "paintThicknessMillimeters": 3.5
+  }
+}

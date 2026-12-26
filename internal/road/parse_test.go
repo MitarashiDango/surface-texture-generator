@@ -102,7 +102,10 @@ func TestParseReadsEveryField(t *testing.T) {
 				"widthMeters": 3.5,
 				"surfaceTint": {"color": "#803020", "strength": 1},
 				"tireTrackWearBoost": 1,
-				"tireTrack": {"widthMeters": 0.9, "spacingMeters": 0, "color": "#101010", "opacity": 1}
+				"tireTrack": {
+					"widthMeters": 0.9, "spacingMeters": 0, "color": "#101010", "opacity": 1,
+					"wanderMeters": 0.05, "unevenness": 1, "smoothnessBoost": 0.1, "flattening": 1, "rutDepthMillimeters": 3, "exposureBoost": 0.3
+				}
 			},
 			{"surfaceTint": {"color": "#204080"}}
 		],
@@ -136,7 +139,11 @@ func TestParseReadsEveryField(t *testing.T) {
 			"lineEdgeFadeWidthMillimeters": 0,
 			"tireTrackWear": 0.6,
 			"tireTrackMarkingWearStrength": 1,
-			"tireTrack": {"widthMeters": 0.8, "spacingMeters": 1.5, "color": "#202020", "opacity": 0},
+			"tireTrack": {
+				"widthMeters": 0.8, "spacingMeters": 1.5, "color": "#202020", "opacity": 0,
+				"wanderMeters": 0.02, "unevenness": 0.8, "smoothnessBoost": 1, "flattening": 0.4, "rutDepthMillimeters": 4.5, "exposureBoost": 1
+			},
+			"oilStain": 1,
 			"wetSurface": true,
 			"paintThicknessMillimeters": 0
 		}
@@ -158,7 +165,10 @@ func TestParseReadsEveryField(t *testing.T) {
 				WidthMeters:        3.5,
 				SurfaceTint:        &road.SurfaceTint{Color: srgb.Color{R: 0x80, G: 0x30, B: 0x20}, Strength: 1},
 				TireTrackWearBoost: 1,
-				TireTrack:          &road.TireTrack{WidthMeters: 0.9, SpacingMeters: 0, Color: srgb.Color{R: 0x10, G: 0x10, B: 0x10}, Opacity: 1},
+				TireTrack: &road.TireTrack{
+					WidthMeters: 0.9, SpacingMeters: 0, Color: srgb.Color{R: 0x10, G: 0x10, B: 0x10}, Opacity: 1,
+					WanderMeters: 0.05, Unevenness: 1, SmoothnessBoost: 0.1, Flattening: 1, RutDepthMillimeters: 3, ExposureBoost: 0.3,
+				},
 			},
 			{
 				WidthMeters: 3.0,
@@ -224,13 +234,49 @@ func TestParseReadsEveryField(t *testing.T) {
 			LineEdgeFadeWidthMillimeters: 0,
 			TireTrackWear:                0.6,
 			TireTrackMarkingWearStrength: 1,
-			TireTrack:                    road.TireTrack{WidthMeters: 0.8, SpacingMeters: 1.5, Color: srgb.Color{R: 0x20, G: 0x20, B: 0x20}, Opacity: 0},
-			WetSurface:                   true,
-			PaintThicknessMillimeters:    0,
+			TireTrack: road.TireTrack{
+				WidthMeters: 0.8, SpacingMeters: 1.5, Color: srgb.Color{R: 0x20, G: 0x20, B: 0x20}, Opacity: 0,
+				WanderMeters: 0.02, Unevenness: 0.8, SmoothnessBoost: 1, Flattening: 0.4, RutDepthMillimeters: 4.5, ExposureBoost: 1,
+			},
+			OilStain:                  1,
+			WetSurface:                true,
+			PaintThicknessMillimeters: 0,
 		},
 	}
 	if !reflect.DeepEqual(config, want) {
 		t.Errorf("config =\n%+v\nwant\n%+v", config, want)
+	}
+}
+
+func TestParseAcceptsZeroForTheChangesOfTheGround(t *testing.T) {
+	config := parseValid(t, t.TempDir(), `{
+		"schemaVersion": 1,
+		"lanes": [{}],
+		"lines": [{}, {}],
+		"weathering": {
+			"tireTrack": {"wanderMeters": 0, "unevenness": 0, "smoothnessBoost": 0, "flattening": 0, "rutDepthMillimeters": 0, "exposureBoost": 0},
+			"oilStain": 0
+		}
+	}`)
+
+	if !reflect.DeepEqual(config.Weathering, defaultWeathering) {
+		t.Errorf("weathering =\n%+v\nwant\n%+v", config.Weathering, defaultWeathering)
+	}
+}
+
+func TestParseDoesNotApplyTheGlobalTireTrackToTheOmittedFieldsOfALane(t *testing.T) {
+	config := parseValid(t, t.TempDir(), `{
+		"schemaVersion": 1,
+		"lanes": [{"tireTrack": {"widthMeters": 0.9, "spacingMeters": 1.5, "color": "#101010", "opacity": 0.5}}],
+		"lines": [{}, {}],
+		"weathering": {
+			"tireTrack": {"wanderMeters": 0.05, "unevenness": 0.8, "smoothnessBoost": 0.1, "flattening": 0.3, "rutDepthMillimeters": 3, "exposureBoost": 0.3}
+		}
+	}`)
+
+	want := road.TireTrack{WidthMeters: 0.9, SpacingMeters: 1.5, Color: srgb.Color{R: 0x10, G: 0x10, B: 0x10}, Opacity: 0.5}
+	if got := *config.Lanes[0].TireTrack; got != want {
+		t.Errorf("tire track of the lane = %+v; want %+v", got, want)
 	}
 }
 
@@ -346,6 +392,11 @@ func TestParseReportsProblems(t *testing.T) {
 			"lane tire track with values out of range", lane(`"tireTrack": {"widthMeters": 0, "spacingMeters": -0.001, "color": "#000000", "opacity": 1.001}`),
 			[]string{"lanes[0].tireTrack.opacity", "lanes[0].tireTrack.spacingMeters", "lanes[0].tireTrack.widthMeters"},
 		},
+		{
+			"changes of the ground by a lane tire track out of range",
+			lane(`"tireTrack": {"widthMeters": 1, "spacingMeters": 1, "color": "#000000", "opacity": 1, "wanderMeters": -0.001, "unevenness": 1.001, "smoothnessBoost": 1.001, "flattening": 1.001, "rutDepthMillimeters": -0.001, "exposureBoost": 1.001}`),
+			[]string{"lanes[0].tireTrack.exposureBoost", "lanes[0].tireTrack.flattening", "lanes[0].tireTrack.rutDepthMillimeters", "lanes[0].tireTrack.smoothnessBoost", "lanes[0].tireTrack.unevenness", "lanes[0].tireTrack.wanderMeters"},
+		},
 
 		{"lines is missing", `{"schemaVersion": 1, "lanes": [{}]}`, []string{"lines"}},
 		{"one line fewer than lanes + 1", `{"schemaVersion": 1, "lanes": [{}, {}], "lines": [{}, {}]}`, []string{"lines"}},
@@ -400,6 +451,13 @@ func TestParseReportsProblems(t *testing.T) {
 		{"tire track width of 0", top(`"weathering": {"tireTrack": {"widthMeters": 0}}`), []string{"weathering.tireTrack.widthMeters"}},
 		{"negative tire track spacing", top(`"weathering": {"tireTrack": {"spacingMeters": -0.001}}`), []string{"weathering.tireTrack.spacingMeters"}},
 		{"tire track opacity below 0", top(`"weathering": {"tireTrack": {"opacity": -0.001}}`), []string{"weathering.tireTrack.opacity"}},
+		{
+			"negative changes of the ground by the tire tracks",
+			top(`"weathering": {"tireTrack": {"wanderMeters": -0.001, "unevenness": -0.001, "smoothnessBoost": -0.001, "flattening": -0.001, "rutDepthMillimeters": -0.001, "exposureBoost": -0.001}}`),
+			[]string{"weathering.tireTrack.exposureBoost", "weathering.tireTrack.flattening", "weathering.tireTrack.rutDepthMillimeters", "weathering.tireTrack.smoothnessBoost", "weathering.tireTrack.unevenness", "weathering.tireTrack.wanderMeters"},
+		},
+		{"oil stain above 1", top(`"weathering": {"oilStain": 1.001}`), []string{"weathering.oilStain"}},
+		{"oil stain below 0", top(`"weathering": {"oilStain": -0.001}`), []string{"weathering.oilStain"}},
 		{"wet surface is not a boolean", top(`"weathering": {"wetSurface": "yes"}`), []string{"weathering.wetSurface"}},
 		{"negative paint thickness", top(`"weathering": {"paintThicknessMillimeters": -0.001}`), []string{"weathering.paintThicknessMillimeters"}},
 		{"unknown weathering field", top(`"weathering": {"paintHeightStrength": 1.0}`), []string{"weathering.paintHeightStrength"}},

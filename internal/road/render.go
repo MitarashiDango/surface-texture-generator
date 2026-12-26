@@ -16,11 +16,17 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 		SizeU:  layout.RoadWidthMeters,
 		SizeV:  config.TileLengthMeters,
 	}
-	channels, failure := surface.Generate(surfaceFittedToTile(config), config.Seed, grid)
+	tracks := tireTracks(config, layout, grid)
+	traffic := newTraffic(config, layout, grid, tracks)
+	var exposureChange surface.ExposureChange
+	if traffic.changesExposure() {
+		exposureChange = func(x, y int) float64 { return traffic.changeAt(x, y).exposure }
+	}
+	channels, failure := surface.GenerateWithExposureChange(surfaceFittedToTile(config), config.Seed, grid, exposureChange)
 	if failure != nil {
 		return surface.Channels{}, failure
 	}
-	section, failure := newCrossSection(config, layout, grid)
+	section, failure := newCrossSection(config, layout, grid, tracks)
 	if failure != nil {
 		return surface.Channels{}, failure
 	}
@@ -32,14 +38,21 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 	parallel.Rows(grid.Height, func(y int) {
 		for x, column := range columns {
 			i := y*grid.Width + x
-			pixel := pixelContext{row: y, surfaceSmoothness: channels.Smoothness[i]}
+			change := traffic.changeAt(x, y)
+			pixel := pixelContext{
+				row:               y,
+				stain:             change.stain,
+				surfaceSmoothness: min(channels.Smoothness[i]+float32(change.smoothnessBoost), 1),
+			}
 			if grainNoise != nil {
 				pixel.grainNoise = grainNoise[i]
 			}
 			covered := column.cover(channels.Color[i], pixel)
 			channels.Color[i] = covered.color
 			channels.Smoothness[i] = covered.smoothness
-			channels.HeightMillimeters[i] += covered.paintMillimeters
+			groundMillimeters := channels.HeightMillimeters[i]*float32(1-change.flattening) - float32(change.rutMillimeters)
+			channels.HeightMillimeters[i] = groundMillimeters + covered.paintMillimeters
+			channels.AO[i] += (1 - channels.AO[i]) * float32(change.flattening)
 		}
 	})
 
@@ -61,12 +74,12 @@ func surfaceFittedToTile(config Config) surface.Config {
 
 func (c column) cover(surfaceColor srgb.RGB, pixel pixelContext) sample {
 	if len(c.segments) == 1 {
-		return c.segments[0].cover(surfaceColor, c.tireTracks, pixel)
+		return c.segments[0].cover(surfaceColor, pixel)
 	}
 	var color srgb.LinearRGB
 	var smoothness, paintMillimeters float32
 	for _, segment := range c.segments {
-		covered := segment.cover(surfaceColor, c.tireTracks, pixel)
+		covered := segment.cover(surfaceColor, pixel)
 		color = color.Add(covered.color.Linear().Scale(segment.share))
 		smoothness += covered.smoothness * segment.share
 		paintMillimeters += covered.paintMillimeters * segment.share
@@ -74,8 +87,8 @@ func (c column) cover(surfaceColor srgb.RGB, pixel pixelContext) sample {
 	return sample{color: color.SRGB(), smoothness: smoothness, paintMillimeters: paintMillimeters}
 }
 
-func (s segment) cover(surfaceColor srgb.RGB, tireTracks tireTrackEffect, pixel pixelContext) sample {
-	covered := sample{color: tireTracks.darken(s.tint(surfaceColor)), smoothness: pixel.surfaceSmoothness}
+func (s segment) cover(surfaceColor srgb.RGB, pixel pixelContext) sample {
+	covered := sample{color: pixel.stain.darken(s.tint(surfaceColor)), smoothness: pixel.surfaceSmoothness}
 	for _, layer := range s.layers {
 		covered = layer.over(covered, pixel)
 	}

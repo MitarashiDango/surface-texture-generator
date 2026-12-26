@@ -31,6 +31,7 @@ const (
 	streamSmoothness     randomStream = 600
 	streamAO             randomStream = 700
 	streamVariations     randomStream = 800
+	streamSmoothNoise    randomStream = 900
 )
 
 type randomSource struct {

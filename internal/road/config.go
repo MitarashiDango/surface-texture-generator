@@ -36,10 +36,16 @@ type SurfaceTint struct {
 }
 
 type TireTrack struct {
-	WidthMeters   float64
-	SpacingMeters float64
-	Color         srgb.Color
-	Opacity       float64
+	WidthMeters         float64
+	SpacingMeters       float64
+	Color               srgb.Color
+	Opacity             float64
+	WanderMeters        float64
+	Unevenness          float64
+	SmoothnessBoost     float64
+	Flattening          float64
+	RutDepthMillimeters float64
+	ExposureBoost       float64
 }
 
 type Line struct {
@@ -91,6 +97,7 @@ type Weathering struct {
 	TireTrackWear                float64
 	TireTrackMarkingWearStrength float64
 	TireTrack                    TireTrack
+	OilStain                     float64
 	WetSurface                   bool
 	PaintThicknessMillimeters    float64
 }

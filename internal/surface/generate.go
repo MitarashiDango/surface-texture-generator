@@ -33,7 +33,13 @@ type Channels struct {
 	AO                []float32
 }
 
+type ExposureChange func(x, y int) float64
+
 func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFailure) {
+	return GenerateWithExposureChange(config, seed, grid, nil)
+}
+
+func GenerateWithExposureChange(config Config, seed int32, grid Grid, change ExposureChange) (Channels, *imageio.LoadFailure) {
 	lattice := newGrainLattice(grid, config.GrainMillimeters)
 	files := imageio.NewFiles()
 	placement := imagePlacement{seamBlend: config.SeamBlend, sizeMeters: config.ImageSizeMeters, grid: grid}
@@ -63,7 +69,7 @@ func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFail
 		channels.HeightMillimeters = scaled(lattice.averageOverPixels(noise, grid), heightScale)
 		shadeGain = float32(1 / heightScale)
 	case HeightStones:
-		stones = newStoneChannels(config, seed, grid)
+		stones = newStoneChannels(config, seed, grid, change)
 		channels.HeightMillimeters = stones.heightMillimeters
 	case HeightLuminance:
 		relief := placement.place(heightFromLuminance(colorImage, config.Height.Invert))

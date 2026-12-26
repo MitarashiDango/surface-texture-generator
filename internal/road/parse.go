@@ -77,12 +77,13 @@ func parseLane(object *configjson.Object) Lane {
 		}
 	}
 	if track := object.Object("tireTrack"); track != nil {
-		lane.TireTrack = &TireTrack{
+		tireTrack := withTireTrackChanges(track, TireTrack{
 			WidthMeters:   track.RequiredNumber("widthMeters", configjson.Positive),
 			SpacingMeters: track.RequiredNumber("spacingMeters", configjson.NonNegative),
 			Color:         track.RequiredColor("color"),
 			Opacity:       track.RequiredNumber("opacity", unitInterval),
-		}
+		})
+		lane.TireTrack = &tireTrack
 	}
 	return lane
 }
@@ -155,13 +156,24 @@ func parseWeathering(object *configjson.Object) Weathering {
 		LineEdgeFadeWidthMillimeters: object.Number("lineEdgeFadeWidthMillimeters", 8.0, configjson.NonNegative),
 		TireTrackWear:                object.Number("tireTrackWear", 0, unitInterval),
 		TireTrackMarkingWearStrength: object.Number("tireTrackMarkingWearStrength", 0.5, unitInterval),
-		TireTrack: TireTrack{
+		TireTrack: withTireTrackChanges(track, TireTrack{
 			WidthMeters:   track.Number("widthMeters", 1.08, configjson.Positive),
 			SpacingMeters: track.Number("spacingMeters", 1.70, configjson.NonNegative),
 			Color:         track.Color("color", srgb.Color{R: 0x0D, G: 0x0D, B: 0x0F}),
 			Opacity:       track.Number("opacity", 0.30, unitInterval),
-		},
+		}),
+		OilStain:                  object.Number("oilStain", 0, unitInterval),
 		WetSurface:                object.Bool("wetSurface", false),
 		PaintThicknessMillimeters: object.Number("paintThicknessMillimeters", 3.5, configjson.NonNegative),
 	}
+}
+
+func withTireTrackChanges(object *configjson.Object, track TireTrack) TireTrack {
+	track.WanderMeters = object.Number("wanderMeters", 0, configjson.NonNegative)
+	track.Unevenness = object.Number("unevenness", 0, unitInterval)
+	track.SmoothnessBoost = object.Number("smoothnessBoost", 0, unitInterval)
+	track.Flattening = object.Number("flattening", 0, unitInterval)
+	track.RutDepthMillimeters = object.Number("rutDepthMillimeters", 0, configjson.NonNegative)
+	track.ExposureBoost = object.Number("exposureBoost", 0, unitInterval)
+	return track
 }

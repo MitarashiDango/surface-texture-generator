@@ -7,6 +7,10 @@ type Span struct {
 	EndMeters   float64
 }
 
+func (s Span) center() float64 {
+	return (s.StartMeters + s.EndMeters) / 2
+}
+
 type LineLayout struct {
 	Slot    Span
 	Strokes []Span
