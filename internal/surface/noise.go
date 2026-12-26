@@ -21,7 +21,13 @@ const (
 	streamSpeckKind      randomStream = 200
 	streamSpeckRowShift  randomStream = 201
 	streamSpeckRowHeight randomStream = 202
+	streamCoarseStones   randomStream = 300
+	streamFineStones     randomStream = 301
 	streamUniformGrains  randomStream = 400
+	streamStoneOutline   randomStream = 500
+	streamSand           randomStream = 501
+	streamDust           randomStream = 502
+	streamStoneDrift     randomStream = 503
 	streamSmoothness     randomStream = 600
 	streamAO             randomStream = 700
 	streamVariations     randomStream = 800
@@ -36,9 +42,12 @@ func newRandomSource(seed int32, stream randomStream) randomSource {
 }
 
 func (s randomSource) uniform(col, row int) float64 {
+	return float64(s.hash(col, row)>>11) / (1 << 53)
+}
+
+func (s randomSource) hash(col, row int) uint64 {
 	hash := mix64(s.key + uint64(uint32(int32(col))))
-	hash = mix64(hash + uint64(uint32(int32(row))))
-	return float64(hash>>11) / (1 << 53)
+	return mix64(hash + uint64(uint32(int32(row))))
 }
 
 func mix64(value uint64) uint64 {

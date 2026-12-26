@@ -176,6 +176,21 @@ func TestParseHeightSources(t *testing.T) {
 			surface.Height{Source: surface.HeightNoise, Style: surface.NoiseStandard, Intensity: 1.0},
 		},
 		{
+			"stones with default values",
+			`{"height": {"source": "stones"}}`,
+			surface.Height{Source: surface.HeightStones, Intensity: 1.0, Exposure: 0.7},
+		},
+		{
+			"stones with the smallest values on top of a color image",
+			`{"imageSizeMeters": {"u": 1, "v": 1}, "color": {"source": "image", "image": {"path": "c.png"}}, "height": {"source": "stones", "intensity": 0, "exposure": 0}}`,
+			surface.Height{Source: surface.HeightStones, Intensity: 0, Exposure: 0},
+		},
+		{
+			"stones with the largest exposure",
+			`{"height": {"source": "stones", "intensity": 2.5, "exposure": 1}}`,
+			surface.Height{Source: surface.HeightStones, Intensity: 2.5, Exposure: 1},
+		},
+		{
 			"none",
 			`{"height": {"source": "none"}}`,
 			surface.Height{Source: surface.HeightNone},
@@ -225,7 +240,7 @@ func TestParseIgnoresFieldsOfSourcesThatAreNotSelected(t *testing.T) {
 		"imageSizeMeters": {"u": -1},
 		"seamBlend": {"overlapRatio": 9},
 		"color": {"source": "procedural", "image": {"path": ""}, "flatten": {"strength": 9}},
-		"height": {"source": "noise", "image": 5, "rangeMillimeters": -1, "invert": "yes"},
+		"height": {"source": "noise", "exposure": 9, "image": 5, "rangeMillimeters": -1, "invert": "yes"},
 		"smoothness": {"source": "procedural", "image": null},
 		"ao": {"source": "procedural", "image": {"channel": "x"}}
 	}`)
@@ -236,13 +251,26 @@ func TestParseIgnoresFieldsOfSourcesThatAreNotSelected(t *testing.T) {
 	_, problems = parseSurface(t, t.TempDir(), `{
 		"imageSizeMeters": {"u": 1, "v": 1},
 		"color": {"source": "image", "image": {"path": "c.png"}, "baseColor": 5, "brightSpeckAmount": 9, "darkSpeckAmount": 9},
-		"height": {"source": "luminance", "style": "unknown", "intensity": -1, "image": 5}
+		"height": {"source": "luminance", "style": "unknown", "intensity": -1, "exposure": 9, "image": 5}
 	}`)
 	if len(problems) != 0 {
 		t.Errorf("problems = %v; want none", problems)
 	}
 
-	_, problems = parseSurface(t, t.TempDir(), `{"height": {"source": "none", "style": 5, "rangeMillimeters": -1}}`)
+	_, problems = parseSurface(t, t.TempDir(), `{"height": {"source": "none", "style": 5, "exposure": 9, "rangeMillimeters": -1}}`)
+	if len(problems) != 0 {
+		t.Errorf("problems = %v; want none", problems)
+	}
+
+	_, problems = parseSurface(t, t.TempDir(), `{
+		"imageSizeMeters": {"u": 1, "v": 1},
+		"height": {"source": "image", "image": {"path": "h.png"}, "exposure": 9}
+	}`)
+	if len(problems) != 0 {
+		t.Errorf("problems = %v; want none", problems)
+	}
+
+	_, problems = parseSurface(t, t.TempDir(), `{"height": {"source": "stones", "style": "unknown", "image": 5, "rangeMillimeters": -1, "invert": "yes"}}`)
 	if len(problems) != 0 {
 		t.Errorf("problems = %v; want none", problems)
 	}
@@ -275,6 +303,9 @@ func TestParseReportsProblems(t *testing.T) {
 		{"speck amounts add up to more than 1", `{"color": {"source": "procedural", "brightSpeckAmount": 0.5, "darkSpeckAmount": 0.501}}`, []string{"surface.color.darkSpeckAmount"}},
 		{"unknown noise style", `{"height": {"source": "noise", "style": "gravel"}}`, []string{"surface.height.style"}},
 		{"negative noise intensity", `{"height": {"source": "noise", "intensity": -0.001}}`, []string{"surface.height.intensity"}},
+		{"negative intensity of stones", `{"height": {"source": "stones", "intensity": -0.001}}`, []string{"surface.height.intensity"}},
+		{"negative exposure", `{"height": {"source": "stones", "exposure": -0.001}}`, []string{"surface.height.exposure"}},
+		{"exposure above 1", `{"height": {"source": "stones", "exposure": 1.001}}`, []string{"surface.height.exposure"}},
 		{"luminance height without a color image", `{"height": {"source": "luminance"}}`, []string{"surface.height.source"}},
 		{"color image without image", `{` + size + `, "color": {"source": "image"}}`, []string{"surface.color.image"}},
 		{"color image without path", `{` + size + `, "color": {"source": "image", "image": {}}}`, []string{"surface.color.image.path"}},

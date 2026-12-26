@@ -187,7 +187,7 @@ func TestVariationOfCoarsePixelsIsTheAverageOfTheFinePixelsTheyCover(t *testing.
 		{"smoothness", coarse.Smoothness, fine.Smoothness},
 	}
 	for _, test := range tests {
-		averaged := averagedOverBlocks(test.fine, fineGrid.Width, fineGrid.Height, blockSize)
+		averaged := averagedOverBlocks(test.fine, fineGrid.Width, fineGrid.Height, blockSize, blockSize)
 		if difference := largestDifference(test.coarse, averaged); difference > 1e-5 {
 			t.Errorf("%s: a coarse pixel differs from the average of its fine pixels by %v", test.name, difference)
 		}

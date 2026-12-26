@@ -20,6 +20,7 @@ const (
 	HeightNoise     HeightSource = "noise"
 	HeightImage     HeightSource = "image"
 	HeightLuminance HeightSource = "luminance"
+	HeightStones    HeightSource = "stones"
 	HeightNone      HeightSource = "none"
 )
 
@@ -98,6 +99,7 @@ type Height struct {
 
 	Style     NoiseStyle
 	Intensity float64
+	Exposure  float64
 
 	Image            imageio.Ref
 	RangeMillimeters float64
@@ -187,21 +189,21 @@ func parseHeight(object *configjson.Object, colorSource ColorSource, baseDir str
 		fallback = HeightLuminance
 	}
 	source, ok := readSource(object, string(fallback),
-		string(HeightNoise), string(HeightImage), string(HeightLuminance), string(HeightNone))
+		string(HeightNoise), string(HeightImage), string(HeightLuminance), string(HeightStones), string(HeightNone))
 	if !ok {
 		object.IgnoreRest()
 		return Height{Source: HeightNone}
 	}
 	switch HeightSource(source) {
 	case HeightImage:
-		object.Ignore("style", "intensity", "invert")
+		object.Ignore("style", "intensity", "exposure", "invert")
 		return Height{
 			Source:           HeightImage,
 			Image:            imageio.ParseRef(object.RequiredObject("image"), baseDir),
 			RangeMillimeters: object.Number("rangeMillimeters", 2.0, configjson.NonNegative),
 		}
 	case HeightLuminance:
-		object.Ignore("style", "intensity", "image")
+		object.Ignore("style", "intensity", "exposure", "image")
 		if colorSource != ColorImage {
 			object.Problem("source", `"luminance" requires color.source to be "image"`)
 		}
@@ -210,11 +212,18 @@ func parseHeight(object *configjson.Object, colorSource ColorSource, baseDir str
 			RangeMillimeters: object.Number("rangeMillimeters", 2.0, configjson.NonNegative),
 			Invert:           object.Bool("invert", false),
 		}
+	case HeightStones:
+		object.Ignore("style", "image", "rangeMillimeters", "invert")
+		return Height{
+			Source:    HeightStones,
+			Intensity: object.Number("intensity", 1.0, configjson.NonNegative),
+			Exposure:  object.Number("exposure", 0.7, configjson.Between(0, 1)),
+		}
 	case HeightNone:
-		object.Ignore("style", "intensity", "image", "rangeMillimeters", "invert")
+		object.Ignore("style", "intensity", "exposure", "image", "rangeMillimeters", "invert")
 		return Height{Source: HeightNone}
 	}
-	object.Ignore("image", "rangeMillimeters", "invert")
+	object.Ignore("exposure", "image", "rangeMillimeters", "invert")
 	style, _ := object.Enum("style", string(NoiseStandard),
 		string(NoiseSmooth), string(NoiseStandard), string(NoiseAggregate),
 		string(NoiseCoarse), string(NoiseWorn), string(NoiseConcrete))

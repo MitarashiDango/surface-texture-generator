@@ -39,6 +39,7 @@ func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFail
 	placement := imagePlacement{seamBlend: config.SeamBlend, sizeMeters: config.ImageSizeMeters, grid: grid}
 	channels := Channels{Grid: grid}
 	shadeGain := float32(1)
+	var stones stoneChannels
 
 	var colorImage imageio.ColorRaster
 	if config.Color.Source == ColorImage {
@@ -61,6 +62,9 @@ func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFail
 		heightScale := config.GrainMillimeters / DefaultGrainMillimeters
 		channels.HeightMillimeters = scaled(lattice.averageOverPixels(noise, grid), heightScale)
 		shadeGain = float32(1 / heightScale)
+	case HeightStones:
+		stones = newStoneChannels(config, seed, grid)
+		channels.HeightMillimeters = stones.heightMillimeters
 	case HeightLuminance:
 		relief := placement.place(heightFromLuminance(colorImage, config.Height.Invert))
 		channels.HeightMillimeters = scaled(relief, config.Height.RangeMillimeters)
@@ -72,20 +76,29 @@ func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFail
 		channels.HeightMillimeters = scaled(placement.place(raster), config.Height.RangeMillimeters)
 	}
 
-	if config.Color.Source == ColorImage {
+	switch {
+	case config.Color.Source == ColorImage:
 		channels.Color = placement.placeColor(colorImage)
-	} else {
+	case config.Height.Source == HeightStones:
+		channels.Color = colorsWithMean(config.Color.BaseColor.RGB().Linear(), stones.tones, grid)
+	default:
 		channels.Color = proceduralColor(config.Color, seed, lattice, grid, channels.HeightMillimeters, shadeGain)
 	}
 
 	var failure *imageio.LoadFailure
 	channels.Smoothness, failure = scalarChannel(config.Smoothness, files, placement, func() []float32 {
+		if config.Height.Source == HeightStones {
+			return stones.smoothness
+		}
 		return constantWithNoise(proceduralSmoothness, smoothnessNoiseAmplitude, smoothnessNoiseSigma, newRandomSource(seed, streamSmoothness), lattice, grid)
 	})
 	if failure != nil {
 		return Channels{}, failure
 	}
 	channels.AO, failure = scalarChannel(config.AO, files, placement, func() []float32 {
+		if config.Height.Source == HeightStones {
+			return stones.ao
+		}
 		return constantWithNoise(proceduralAO, aoNoiseAmplitude, aoNoiseSigma, newRandomSource(seed, streamAO), lattice, grid)
 	})
 	if failure != nil {

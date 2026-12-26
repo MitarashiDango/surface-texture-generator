@@ -65,6 +65,52 @@ roadtex generate-surface --config ground.json --out-dir out --maps normal,detail
 1. Detail Albedo x2 に `_detailAlbedo.png` を、Secondary Maps の Normal Map に `_normal.png` を設定します。
 2. Secondary Maps の Tiling で、X に `roadWidthMeters / sizeMeters.u`、Y に `tileLengthMeters / sizeMeters.v` を設定します。各値は、`generate` と `generate-surface` が出力する JSON で確認できます。
 
+### 石の形からの下地生成
+
+`surface.height.source` を `stones` にすると、舗装に含まれる石 (骨材) の形から高さを生成します。手続き生成の色、Smoothness、AO も石の配置に連動します。石ごとに明るさと色相が変わり、石の頂部は Smoothness が高く、石どうしのすき間は暗く AO が低くなります。画像を指定した項目では、画像の値をそのまま使用します。`generate` と `generate-surface` のどちらでも指定できます。
+
+```json
+"surface": {
+  "grainMillimeters": 8.0,
+  "color": { "source": "procedural", "baseColor": "#4A4844", "brightSpeckAmount": 0.05, "darkSpeckAmount": 0.04 },
+  "height": { "source": "stones", "intensity": 1.0, "exposure": 0.7 }
+}
+```
+
+| 項目 | 既定値 | 内容 |
+|---|---|---|
+| `intensity` | 1.0 | 高さに掛ける倍率 (0 以上) |
+| `exposure` | 0.7 | 石の頂部を覆う結合材がはがれて、石の色が見える度合い (0〜1)。0 では石の色が見えず、大きいほど高い頂部が削られて平らになる |
+
+次の項目は、`stones` では石の大きさと色を表します。
+
+| 項目 | 内容 |
+|---|---|
+| `grainMillimeters` | 大きい石を並べる間隔。そのすき間には、約 2.6 分の 1 の間隔で細かい石が並ぶ |
+| `color.baseColor` | 石とすき間を合わせた全体の平均色 |
+| `color.brightSpeckAmount` | 明るい石の個数の割合 |
+| `color.darkSpeckAmount` | 暗い石の個数の割合 |
+
+プリセット `mountain-no-overtaking-stones` は、`mountain-no-overtaking` の色と高さをこの例の値に変更した設定です。道路の幅は 7.95 m、長さは 10 m のため、8 mm の石 1 個は、4096 × 4096 で約 4.1 × 3.3 ピクセル、1024 × 1024 で約 1.0 × 0.8 ピクセルに当たります。1024 × 1024 では石の形が平均されるため、Normal は `mountain-no-overtaking` より平坦になります。Normal に石の形を現すには、`--width 4096 --height 4096` を指定してください。このときの凹凸は、`mountain-no-overtaking` と同程度です。
+
+石どうしのすき間を暗くするため、手続き生成の AO は平均約 0.73 になり、`noise` の約 0.97 より低くなります。環境光のみが当たる場所で暗く見える場合は、マテリアルの Occlusion の強さを下げてください。
+
+石ごとに明るさが異なっても、色の平均は `baseColor` と一致します。ただし、明るさ (リニア値) が 1 を超える部分は 1 に切り詰められるため、明るい `baseColor` では平均が指定した色より暗くなります。実測した平均の低下は、`#A0A0A0` 以下で 0.2 % 以下、`#D0D0D0` で 1〜5 %、`#FFFFFF` で 13〜18 % です。
+
+Normal に現れる凹凸は、石 1 個 (`grainMillimeters`) に当たるピクセル数で変わります。4 ピクセル以上では、`noise` と同程度、またはそれより大きい凹凸になります。2 ピクセル以下では、石の形が平均されて `noise` より平坦になります。次の表は、粒 8 mm、1024 × 1024 で実測した法線の傾きの平均です。
+
+| 石 1 個の大きさ | `stones` | `noise` (`standard`) |
+|---|---|---|
+| 16 ピクセル | 13.6° | 7.5° |
+| 8 ピクセル | 10.2° | 7.2° |
+| 4 ピクセル | 6.3° | 6.7° |
+| 2 ピクセル | 2.7° | 5.7° |
+| 1 ピクセル | 0.8° | 3.9° |
+
+たとえば、幅 7.5 m、長さ 10 m の道路を 1024 × 1024 で生成すると、1 ピクセルは約 7.3 mm × 9.8 mm になり、8 mm の石 1 個とほぼ同じ大きさです。この解像度の道路の近景で石の形を見せるには、`generate-surface` で作成した `stones` のテクスチャーを、前述の Detail Maps として重ねてください。
+
+生成時間は `noise` より長くなります。この道路の実測では、1024 × 1024 で 4〜5 倍、4096 × 4096 で 3〜4 倍です。1 ピクセルが石より大きい場合は、面積に比例してさらに長くなります。幅 7.5 m、長さ 100 m の道路を 1024 × 1024 で生成した実測では、`noise` の 0.8 秒に対して 16〜18 秒でした。
+
 ### 下地のムラ
 
 `surface.variations` を指定すると、下地の色と Smoothness に粒より大きいムラを重ねます。`generate` と `generate-surface` のどちらでも指定でき、画像から作成した下地にも適用できます。省略した場合、ムラは適用されません。

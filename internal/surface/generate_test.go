@@ -132,11 +132,11 @@ func scaled(values []float32, offset, factor float64) []float32 {
 	return result
 }
 
-func averagedOverBlocks(values []float32, width, height, blockSize int) []float32 {
-	averaged := make([]float32, (width/blockSize)*(height/blockSize))
+func averagedOverBlocks(values []float32, width, height, blockWidth, blockHeight int) []float32 {
+	averaged := make([]float32, (width/blockWidth)*(height/blockHeight))
 	for y := range height {
 		for x := range width {
-			averaged[(y/blockSize)*(width/blockSize)+x/blockSize] += values[y*width+x] / float32(blockSize*blockSize)
+			averaged[(y/blockHeight)*(width/blockWidth)+x/blockWidth] += values[y*width+x] / float32(blockWidth*blockHeight)
 		}
 	}
 	return averaged
@@ -380,7 +380,7 @@ func TestCoarsePixelsAreTheAverageOfTheFinePixelsTheyCover(t *testing.T) {
 		{"linear red of specks with shading", linearRed(coarse.Color), linearRed(fine.Color), 0.004},
 	}
 	for _, test := range tests {
-		averaged := averagedOverBlocks(test.fine, fineGrid.Width, fineGrid.Height, blockSize)
+		averaged := averagedOverBlocks(test.fine, fineGrid.Width, fineGrid.Height, blockSize, blockSize)
 		if difference := largestDifference(test.coarse, averaged); difference > test.tolerance {
 			t.Errorf("%s: a coarse pixel differs from the average of its fine pixels by %v; want at most %v", test.name, difference, test.tolerance)
 		}
