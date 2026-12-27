@@ -84,7 +84,7 @@ func TestVersionPrintsTheVersionAndTheSchemaVersion(t *testing.T) {
 func TestPresetListPrintsTheNames(t *testing.T) {
 	got := run("", "preset", "list")
 
-	want := decodeJSON(t, `["mountain-no-overtaking", "mountain-passing-ok", "four-lane-double-yellow", "narrow-15-lane", "single-lane", "no-lane-markings", "mountain-no-overtaking-varied", "mountain-no-overtaking-stones", "mountain-no-overtaking-tire-tracks", "mountain-no-overtaking-puddles"]`)
+	want := decodeJSON(t, `["mountain-no-overtaking", "mountain-passing-ok", "four-lane-double-yellow", "narrow-15-lane", "single-lane", "no-lane-markings", "mountain-no-overtaking-varied", "mountain-no-overtaking-stones", "mountain-no-overtaking-tire-tracks", "mountain-no-overtaking-puddles", "mountain-no-overtaking-peeling"]`)
 	if got.exitCode != 0 || got.stderr != "" || !reflect.DeepEqual(decodeJSON(t, got.stdout), want) {
 		t.Errorf("exit code %d, stdout %q, stderr %q", got.exitCode, got.stdout, got.stderr)
 	}

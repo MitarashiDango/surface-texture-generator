@@ -51,6 +51,7 @@ type segment struct {
 
 type column struct {
 	segments []segment
+	painted  bool
 }
 
 type crossSection struct {
@@ -97,11 +98,13 @@ func (c crossSection) columns(grid surface.Grid) []column {
 
 		from := start
 		for _, to := range append(boundariesInside(boundaries, start, end), end) {
+			layers := c.layersBetween(from, to, tireTrackStrength)
 			columns[x].segments = append(columns[x].segments, segment{
 				share:  float32((to - from) / pixelU),
 				tint:   c.tintAt((from + to) / 2),
-				layers: c.layersBetween(from, to, tireTrackStrength),
+				layers: layers,
 			})
+			columns[x].painted = columns[x].painted || len(layers) > 0
 			from = to
 		}
 	}

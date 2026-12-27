@@ -165,6 +165,8 @@ func parseWeathering(object *configjson.Object) Weathering {
 		OilStain:                  object.Number("oilStain", 0, unitInterval),
 		WetSurface:                object.Bool("wetSurface", false),
 		Wetness:                   object.Number("wetness", 0, unitInterval),
+		LinePeeling:               object.Number("linePeeling", 0, unitInterval),
+		PaintLeveling:             object.Number("paintLeveling", 0, unitInterval),
 		PaintThicknessMillimeters: object.Number("paintThicknessMillimeters", 3.5, configjson.NonNegative),
 	}
 	if puddles := object.Object("puddles"); puddles != nil {

@@ -126,6 +126,7 @@ type sample struct {
 	color            srgb.RGB
 	smoothness       float32
 	paintMillimeters float32
+	paintCoverage    float32
 }
 
 type pixelContext struct {
@@ -134,6 +135,7 @@ type pixelContext struct {
 	dampness          float32
 	surfaceSmoothness float32
 	grainNoise        float32
+	peeling           localPeeling
 }
 
 func (l layer) over(below sample, pixel pixelContext) sample {
@@ -147,7 +149,8 @@ func (l layer) over(below sample, pixel pixelContext) sample {
 	}
 
 	wear := l.wearAt(pixel.row)
-	remaining := 1 - wear
+	localWear := pixel.peeling.localWear(wear)
+	remaining := 1 - localWear
 	paintColor := l.stroke.color.
 		Scale(1-wear*maxDarkeningPerWear*pixel.grainNoise).
 		Lerp(fadedPaintGray, l.stroke.fadeTowardGray)
@@ -157,10 +160,11 @@ func (l layer) over(below sample, pixel pixelContext) sample {
 		Add(interiorColor.Linear().Scale(interior)).
 		Add(edgeColor.Linear().Scale(edge))
 
-	wornPaintSmoothness := paintSmoothness + (pixel.surfaceSmoothness-paintSmoothness)*wear
+	wornPaintSmoothness := paintSmoothness + (pixel.surfaceSmoothness-paintSmoothness)*localWear
 	return sample{
 		color:            mixed.SRGB(),
 		smoothness:       below.smoothness + (wornPaintSmoothness-below.smoothness)*coverage.total,
 		paintMillimeters: below.paintMillimeters + l.stroke.thicknessMillimeters*remaining*coverage.total,
+		paintCoverage:    below.paintCoverage + (1-below.paintCoverage)*remaining*coverage.total,
 	}
 }

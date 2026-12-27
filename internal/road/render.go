@@ -34,6 +34,8 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 	}
 	columns := section.columns(grid)
 	undulation := undulationOfGround(config, grid)
+	peeling := newPeeling(config, grid, channels.HeightMillimeters)
+	leveling := newLeveling(config.Weathering, channels.HeightMillimeters)
 	water := newWater(config.Weathering, channels.HeightMillimeters)
 	parallel.Rows(grid.Height, func(y int) {
 		for x, column := range columns {
@@ -47,18 +49,31 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 			if grainNoise != nil {
 				pixel.grainNoise = grainNoise[i]
 			}
-			groundMillimeters := channels.HeightMillimeters[i]*float32(1-change.flattening) - float32(change.rutMillimeters)
-			if undulation != nil {
-				groundMillimeters += undulation[i]
+			surfaceMillimeters := channels.HeightMillimeters[i]
+			if peeling != nil && column.painted {
+				pixel.peeling = peeling.at(x, y, surfaceMillimeters)
 			}
+			groundWithTireTracksAndUndulation := func(heightMillimeters float32) float32 {
+				groundMillimeters := heightMillimeters*float32(1-change.flattening) - float32(change.rutMillimeters)
+				if undulation != nil {
+					groundMillimeters += undulation[i]
+				}
+				return groundMillimeters
+			}
+			groundMillimeters := groundWithTireTracksAndUndulation(surfaceMillimeters)
 			if water != nil {
 				pixel.dampness = water.dampnessAt(groundMillimeters, water.wetness)
 			}
 			covered := column.cover(channels.Color[i], pixel)
 			channels.Color[i] = covered.color
 			channels.Smoothness[i] = covered.smoothness
-			channels.HeightMillimeters[i] = groundMillimeters + covered.paintMillimeters
 			channels.AO[i] += (1 - channels.AO[i]) * float32(change.flattening)
+			if leveling != nil {
+				leveledMillimeters, leveledAO := leveling.level(surfaceMillimeters, channels.AO[i], covered.paintCoverage)
+				groundMillimeters = groundWithTireTracksAndUndulation(leveledMillimeters)
+				channels.AO[i] = leveledAO
+			}
+			channels.HeightMillimeters[i] = groundMillimeters + covered.paintMillimeters
 			if water != nil {
 				water.wet(channels, i)
 			}
@@ -81,14 +96,15 @@ func (c column) cover(surfaceColor srgb.RGB, pixel pixelContext) sample {
 		return c.segments[0].cover(surfaceColor, pixel)
 	}
 	var color srgb.LinearRGB
-	var smoothness, paintMillimeters float32
+	var smoothness, paintMillimeters, paintCoverage float32
 	for _, segment := range c.segments {
 		covered := segment.cover(surfaceColor, pixel)
 		color = color.Add(covered.color.Linear().Scale(segment.share))
 		smoothness += covered.smoothness * segment.share
 		paintMillimeters += covered.paintMillimeters * segment.share
+		paintCoverage += covered.paintCoverage * segment.share
 	}
-	return sample{color: color.SRGB(), smoothness: smoothness, paintMillimeters: paintMillimeters}
+	return sample{color: color.SRGB(), smoothness: smoothness, paintMillimeters: paintMillimeters, paintCoverage: paintCoverage}
 }
 
 func (s segment) cover(surfaceColor srgb.RGB, pixel pixelContext) sample {

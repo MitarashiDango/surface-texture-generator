@@ -147,6 +147,8 @@ func TestParseReadsEveryField(t *testing.T) {
 			"wetSurface": true,
 			"wetness": 0.25,
 			"puddles": {"levelMillimeters": -2.5, "undulationMillimeters": 0},
+			"linePeeling": 0.75,
+			"paintLeveling": 1,
 			"paintThicknessMillimeters": 0
 		}
 	}`)
@@ -244,6 +246,8 @@ func TestParseReadsEveryField(t *testing.T) {
 			WetSurface:                true,
 			Wetness:                   0.25,
 			Puddles:                   &road.Puddles{LevelMillimeters: -2.5, UndulationMillimeters: 0},
+			LinePeeling:               0.75,
+			PaintLeveling:             1,
 			PaintThicknessMillimeters: 0,
 		},
 	}
@@ -262,6 +266,14 @@ func TestParseAcceptsZeroForTheChangesOfTheGround(t *testing.T) {
 			"oilStain": 0
 		}
 	}`)
+
+	if !reflect.DeepEqual(config.Weathering, defaultWeathering) {
+		t.Errorf("weathering =\n%+v\nwant\n%+v", config.Weathering, defaultWeathering)
+	}
+}
+
+func TestParseAcceptsZeroForThePeelingAndTheLevelingOfThePaint(t *testing.T) {
+	config := parseValid(t, t.TempDir(), `{"schemaVersion": 1, "lanes": [{}], "lines": [{}, {}], "weathering": {"linePeeling": 0, "paintLeveling": 0}}`)
 
 	if !reflect.DeepEqual(config.Weathering, defaultWeathering) {
 		t.Errorf("weathering =\n%+v\nwant\n%+v", config.Weathering, defaultWeathering)
@@ -480,6 +492,12 @@ func TestParseReportsProblems(t *testing.T) {
 		{"level of the puddles is not a number", top(`"weathering": {"puddles": {"levelMillimeters": "-2.5"}}`), []string{"weathering.puddles.levelMillimeters"}},
 		{"negative undulation of the puddles", top(`"weathering": {"puddles": {"levelMillimeters": 0, "undulationMillimeters": -0.001}}`), []string{"weathering.puddles.undulationMillimeters"}},
 		{"unknown puddle field", top(`"weathering": {"puddles": {"levelMillimeters": 0, "depthMillimeters": 1}}`), []string{"weathering.puddles.depthMillimeters"}},
+		{"line peeling above 1", top(`"weathering": {"linePeeling": 1.001}`), []string{"weathering.linePeeling"}},
+		{"line peeling below 0", top(`"weathering": {"linePeeling": -0.001}`), []string{"weathering.linePeeling"}},
+		{"line peeling is a boolean", top(`"weathering": {"linePeeling": true}`), []string{"weathering.linePeeling"}},
+		{"paint leveling above 1", top(`"weathering": {"paintLeveling": 1.001}`), []string{"weathering.paintLeveling"}},
+		{"paint leveling below 0", top(`"weathering": {"paintLeveling": -0.001}`), []string{"weathering.paintLeveling"}},
+		{"paint leveling is a string", top(`"weathering": {"paintLeveling": "0.8"}`), []string{"weathering.paintLeveling"}},
 		{"negative paint thickness", top(`"weathering": {"paintThicknessMillimeters": -0.001}`), []string{"weathering.paintThicknessMillimeters"}},
 		{"unknown weathering field", top(`"weathering": {"paintHeightStrength": 1.0}`), []string{"weathering.paintHeightStrength"}},
 

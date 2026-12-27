@@ -71,6 +71,7 @@ func TestNamesListsThePresetsInTheDocumentedOrder(t *testing.T) {
 		"mountain-no-overtaking-stones",
 		"mountain-no-overtaking-tire-tracks",
 		"mountain-no-overtaking-puddles",
+		"mountain-no-overtaking-peeling",
 	}
 	if got := preset.Names(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Names() = %v; want %v", got, want)
@@ -213,6 +214,17 @@ func TestPuddlesPresetDiffersFromTheTireTracksPresetOnlyByTheWetnessAndThePuddle
 	}
 }
 
+func TestPeelingPresetDiffersFromTheTireTracksPresetOnlyByTheWearThePeelingAndTheLevelingOfThePaint(t *testing.T) {
+	want := load(t, "mountain-no-overtaking-tire-tracks")
+	want.Weathering.LineWear = 0.4
+	want.Weathering.LinePeeling = 1.0
+	want.Weathering.PaintLeveling = 0.8
+
+	if got := load(t, "mountain-no-overtaking-peeling"); !reflect.DeepEqual(got, want) {
+		t.Errorf("mountain-no-overtaking-peeling:\ngot  %+v\nwant %+v", got, want)
+	}
+}
+
 func TestPresetsHaveTheDocumentedRoadWidthAndNoWarnings(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -228,6 +240,7 @@ func TestPresetsHaveTheDocumentedRoadWidthAndNoWarnings(t *testing.T) {
 		{"mountain-no-overtaking-stones", 7.95},
 		{"mountain-no-overtaking-tire-tracks", 7.95},
 		{"mountain-no-overtaking-puddles", 7.95},
+		{"mountain-no-overtaking-peeling", 7.95},
 	}
 	for _, test := range tests {
 		config := load(t, test.name)

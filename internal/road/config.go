@@ -101,6 +101,8 @@ type Weathering struct {
 	WetSurface                   bool
 	Wetness                      float64
 	Puddles                      *Puddles
+	LinePeeling                  float64
+	PaintLeveling                float64
 	PaintThicknessMillimeters    float64
 }
 
