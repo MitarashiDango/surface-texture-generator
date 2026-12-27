@@ -131,6 +131,7 @@ type sample struct {
 type pixelContext struct {
 	row               int
 	stain             stain
+	dampness          float32
 	surfaceSmoothness float32
 	grainNoise        float32
 }

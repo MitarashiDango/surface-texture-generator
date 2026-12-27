@@ -145,6 +145,8 @@ func TestParseReadsEveryField(t *testing.T) {
 			},
 			"oilStain": 1,
 			"wetSurface": true,
+			"wetness": 0.25,
+			"puddles": {"levelMillimeters": -2.5, "undulationMillimeters": 0},
 			"paintThicknessMillimeters": 0
 		}
 	}`)
@@ -240,6 +242,8 @@ func TestParseReadsEveryField(t *testing.T) {
 			},
 			OilStain:                  1,
 			WetSurface:                true,
+			Wetness:                   0.25,
+			Puddles:                   &road.Puddles{LevelMillimeters: -2.5, UndulationMillimeters: 0},
 			PaintThicknessMillimeters: 0,
 		},
 	}
@@ -261,6 +265,15 @@ func TestParseAcceptsZeroForTheChangesOfTheGround(t *testing.T) {
 
 	if !reflect.DeepEqual(config.Weathering, defaultWeathering) {
 		t.Errorf("weathering =\n%+v\nwant\n%+v", config.Weathering, defaultWeathering)
+	}
+}
+
+func TestParseFillsTheOmittedUndulationOfPuddlesWithOneMillimeter(t *testing.T) {
+	config := parseValid(t, t.TempDir(), `{"schemaVersion": 1, "lanes": [{}], "lines": [{}, {}], "weathering": {"puddles": {"levelMillimeters": 0}}}`)
+
+	want := road.Puddles{LevelMillimeters: 0, UndulationMillimeters: 1.0}
+	if got := *config.Weathering.Puddles; got != want {
+		t.Errorf("puddles = %+v; want %+v", got, want)
 	}
 }
 
@@ -459,6 +472,14 @@ func TestParseReportsProblems(t *testing.T) {
 		{"oil stain above 1", top(`"weathering": {"oilStain": 1.001}`), []string{"weathering.oilStain"}},
 		{"oil stain below 0", top(`"weathering": {"oilStain": -0.001}`), []string{"weathering.oilStain"}},
 		{"wet surface is not a boolean", top(`"weathering": {"wetSurface": "yes"}`), []string{"weathering.wetSurface"}},
+		{"wetness above 1", top(`"weathering": {"wetness": 1.001}`), []string{"weathering.wetness"}},
+		{"wetness below 0", top(`"weathering": {"wetness": -0.001}`), []string{"weathering.wetness"}},
+		{"wetness is a boolean", top(`"weathering": {"wetness": true}`), []string{"weathering.wetness"}},
+		{"puddles is not an object", top(`"weathering": {"puddles": -2.5}`), []string{"weathering.puddles"}},
+		{"puddles without a level", top(`"weathering": {"puddles": {"undulationMillimeters": 1}}`), []string{"weathering.puddles.levelMillimeters"}},
+		{"level of the puddles is not a number", top(`"weathering": {"puddles": {"levelMillimeters": "-2.5"}}`), []string{"weathering.puddles.levelMillimeters"}},
+		{"negative undulation of the puddles", top(`"weathering": {"puddles": {"levelMillimeters": 0, "undulationMillimeters": -0.001}}`), []string{"weathering.puddles.undulationMillimeters"}},
+		{"unknown puddle field", top(`"weathering": {"puddles": {"levelMillimeters": 0, "depthMillimeters": 1}}`), []string{"weathering.puddles.depthMillimeters"}},
 		{"negative paint thickness", top(`"weathering": {"paintThicknessMillimeters": -0.001}`), []string{"weathering.paintThicknessMillimeters"}},
 		{"unknown weathering field", top(`"weathering": {"paintHeightStrength": 1.0}`), []string{"weathering.paintHeightStrength"}},
 

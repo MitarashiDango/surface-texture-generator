@@ -99,5 +99,12 @@ type Weathering struct {
 	TireTrack                    TireTrack
 	OilStain                     float64
 	WetSurface                   bool
+	Wetness                      float64
+	Puddles                      *Puddles
 	PaintThicknessMillimeters    float64
+}
+
+type Puddles struct {
+	LevelMillimeters      float64
+	UndulationMillimeters float64
 }

@@ -3,6 +3,7 @@ package surface_test
 import (
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/imageio/imagetest"
@@ -295,5 +296,51 @@ func TestVariationKeepsTheSmoothnessOfAnImageBetweenZeroAndOne(t *testing.T) {
 	}
 	if reflect.DeepEqual(varied.Smoothness, plain.Smoothness) {
 		t.Error("the smoothness is the same as the smoothness without variations")
+	}
+}
+
+func TestUndulationPatternSpreadsAroundZeroWithADeviationOfOne(t *testing.T) {
+	pattern := surface.UndulationPattern(seed, 0, surface.SizeUV{U: 1, V: 1}, sixteenthMeterPixels)
+
+	if mean := meanOf(pattern); math.Abs(mean) > 1e-5 {
+		t.Errorf("the mean is %v; want 0", mean)
+	}
+	if deviation := standardDeviationOf(pattern); !withinRatio(deviation, 1, 0.05) {
+		t.Errorf("the pattern deviates by %v; want 1", deviation)
+	}
+}
+
+func TestUndulationPatternContinuesAcrossTheTileBoundaryAlongV(t *testing.T) {
+	const width = 256
+	grid := surface.Grid{Width: width, Height: 64, SizeU: 16, SizeV: 4}
+
+	pattern := surface.UndulationPattern(seed, 0, surface.SizeUV{U: 0.7, V: 0.7}, grid)
+
+	firstRow, secondRow, lastRow := pattern[:width], pattern[width:2*width], pattern[len(pattern)-width:]
+	acrossBoundary, betweenNeighbors := rootMeanSquareDifference(lastRow, firstRow), rootMeanSquareDifference(firstRow, secondRow)
+	if acrossBoundary == 0 || acrossBoundary > 1.5*betweenNeighbors {
+		t.Errorf("the pattern changes by %v across the tile boundary, but by %v between neighboring rows", acrossBoundary, betweenNeighbors)
+	}
+}
+
+func TestUndulationPatternIsDeterminedByTheSeedAndTheIndex(t *testing.T) {
+	patternOf := func(seed int32, index int) []float32 {
+		return surface.UndulationPattern(seed, index, surface.SizeUV{U: 0.2, V: 0.2}, tenMillimeterPixels)
+	}
+	first := patternOf(1, 0)
+	tests := []struct {
+		name     string
+		seed     int32
+		index    int
+		wantSame bool
+	}{
+		{"same seed and index", 1, 0, true},
+		{"different index", 1, 1, false},
+		{"different seed", 2, 0, false},
+	}
+	for _, test := range tests {
+		if same := slices.Equal(first, patternOf(test.seed, test.index)); same != test.wantSame {
+			t.Errorf("%s: the pattern is the same: %v; want %v", test.name, same, test.wantSame)
+		}
 	}
 }

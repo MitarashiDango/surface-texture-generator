@@ -149,7 +149,7 @@ func parseStroke(object *configjson.Object, tileLengthMeters float64, baseDir st
 
 func parseWeathering(object *configjson.Object) Weathering {
 	track := object.Object("tireTrack")
-	return Weathering{
+	weathering := Weathering{
 		LineWear:                     object.Number("lineWear", 0.15, unitInterval),
 		LineFade:                     object.Number("lineFade", 0.08, unitInterval),
 		LineEdgeFade:                 object.Number("lineEdgeFade", 0.08, unitInterval),
@@ -164,8 +164,16 @@ func parseWeathering(object *configjson.Object) Weathering {
 		}),
 		OilStain:                  object.Number("oilStain", 0, unitInterval),
 		WetSurface:                object.Bool("wetSurface", false),
+		Wetness:                   object.Number("wetness", 0, unitInterval),
 		PaintThicknessMillimeters: object.Number("paintThicknessMillimeters", 3.5, configjson.NonNegative),
 	}
+	if puddles := object.Object("puddles"); puddles != nil {
+		weathering.Puddles = &Puddles{
+			LevelMillimeters:      puddles.RequiredNumber("levelMillimeters", configjson.Any),
+			UndulationMillimeters: puddles.Number("undulationMillimeters", 1.0, configjson.NonNegative),
+		}
+	}
+	return weathering
 }
 
 func withTireTrackChanges(object *configjson.Object, track TireTrack) TireTrack {

@@ -7,8 +7,6 @@ import (
 	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
 )
 
-const wetSmoothnessGain = 0.65
-
 func Render(config Config, layout Layout, widthPixels, heightPixels int) (surface.Channels, *imageio.LoadFailure) {
 	grid := surface.Grid{
 		Width:  widthPixels,
@@ -35,6 +33,8 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 		grainNoise = surface.UniformGrainNoise(config.Seed, grid)
 	}
 	columns := section.columns(grid)
+	undulation := undulationOfGround(config, grid)
+	water := newWater(config.Weathering, channels.HeightMillimeters)
 	parallel.Rows(grid.Height, func(y int) {
 		for x, column := range columns {
 			i := y*grid.Width + x
@@ -47,20 +47,24 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 			if grainNoise != nil {
 				pixel.grainNoise = grainNoise[i]
 			}
+			groundMillimeters := channels.HeightMillimeters[i]*float32(1-change.flattening) - float32(change.rutMillimeters)
+			if undulation != nil {
+				groundMillimeters += undulation[i]
+			}
+			if water != nil {
+				pixel.dampness = water.dampnessAt(groundMillimeters, water.wetness)
+			}
 			covered := column.cover(channels.Color[i], pixel)
 			channels.Color[i] = covered.color
 			channels.Smoothness[i] = covered.smoothness
-			groundMillimeters := channels.HeightMillimeters[i]*float32(1-change.flattening) - float32(change.rutMillimeters)
 			channels.HeightMillimeters[i] = groundMillimeters + covered.paintMillimeters
 			channels.AO[i] += (1 - channels.AO[i]) * float32(change.flattening)
+			if water != nil {
+				water.wet(channels, i)
+			}
 		}
 	})
 
-	if config.Weathering.WetSurface {
-		for i, smoothness := range channels.Smoothness {
-			channels.Smoothness[i] = smoothness + (1-smoothness)*wetSmoothnessGain
-		}
-	}
 	return channels, nil
 }
 
@@ -88,7 +92,10 @@ func (c column) cover(surfaceColor srgb.RGB, pixel pixelContext) sample {
 }
 
 func (s segment) cover(surfaceColor srgb.RGB, pixel pixelContext) sample {
-	covered := sample{color: pixel.stain.darken(s.tint(surfaceColor)), smoothness: pixel.surfaceSmoothness}
+	covered := sample{
+		color:      dampened(pixel.stain.darken(s.tint(surfaceColor)), pixel.dampness),
+		smoothness: pixel.surfaceSmoothness,
+	}
 	for _, layer := range s.layers {
 		covered = layer.over(covered, pixel)
 	}

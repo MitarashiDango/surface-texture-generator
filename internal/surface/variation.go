@@ -110,3 +110,7 @@ func sumOfSquares(values []float32) float64 {
 	}
 	return sum
 }
+
+func UndulationPattern(seed int32, index int, sizeMeters SizeUV, grid Grid) []float32 {
+	return variationPattern(newRandomSource(seed, streamUndulation+randomStream(index)), sizeMeters, grid)
+}
