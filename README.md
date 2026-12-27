@@ -368,6 +368,6 @@ go test ./...
 
 ## ライセンス
 
-MIT License
+Copyright (c) 2026 MitarashiDango
 
-\*全文は [LICENSE](LICENSE) を参照してください。
+本ソフトウェアは [Apache License 2.0](LICENSE) のもとで提供されます。
