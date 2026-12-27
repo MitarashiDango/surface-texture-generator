@@ -22,10 +22,14 @@ type imagePlacement struct {
 	seamBlend  SeamBlend
 	sizeMeters SizeUV
 	grid       Grid
+	seamCuts   *seamCuts
 }
 
-func (p imagePlacement) place(raster imageio.Raster) []float32 {
-	tile := tileable(raster, p.seamBlend)
+func (p *imagePlacement) place(raster imageio.Raster) []float32 {
+	if p.seamCuts == nil {
+		p.seamCuts = newSeamCuts(raster, p.seamBlend)
+	}
+	tile := tileable(raster, p.seamBlend, p.seamCuts)
 	cellsPerMeterU := float64(tile.Width) / p.sizeMeters.U
 	cellsPerMeterV := float64(tile.Height) / p.sizeMeters.V
 
@@ -42,7 +46,7 @@ func (p imagePlacement) place(raster imageio.Raster) []float32 {
 	return resample.Rows(tile.Values, tile.Width, tapsU, tapsV)
 }
 
-func (p imagePlacement) placeColor(linear imageio.ColorRaster) []srgb.RGB {
+func (p *imagePlacement) placeColor(linear imageio.ColorRaster) []srgb.RGB {
 	r, g, b := p.place(linear.R), p.place(linear.G), p.place(linear.B)
 	colors := make([]srgb.RGB, len(r))
 	parallel.Rows(p.grid.Height, func(y int) {
@@ -147,89 +151,4 @@ func heightFromLuminance(linear imageio.ColorRaster, invert bool) imageio.Raster
 		}
 	}
 	return imageio.Raster{Width: width, Height: height, Values: luminance}
-}
-
-func tileable(raster imageio.Raster, blend SeamBlend) imageio.Raster {
-	if blend.U {
-		raster = blendedAcrossTheSeamAlongU(raster, overlapPixels(raster.Width, blend.OverlapRatio))
-	}
-	if blend.V {
-		raster = blendedAcrossTheSeamAlongV(raster, overlapPixels(raster.Height, blend.OverlapRatio))
-	}
-	return raster
-}
-
-func overlapPixels(side int, ratio float64) int {
-	return min(int(math.Round(float64(side)*ratio)), side/2)
-}
-
-func blendedAcrossTheSeamAlongU(raster imageio.Raster, overlap int) imageio.Raster {
-	tile := imageio.Raster{Width: raster.Width - overlap, Height: raster.Height}
-	tile.Values = make([]float32, tile.Width*tile.Height)
-	weights := seamWeights(overlap)
-	parallel.Rows(tile.Height, func(row int) {
-		source := raster.Values[row*raster.Width:][:raster.Width]
-		target := tile.Values[row*tile.Width:][:tile.Width]
-		copy(target, source)
-		start, end := source[:overlap], source[tile.Width:]
-		startMean, endMean := mean(start), mean(end)
-		for x, weight := range weights {
-			target[x] = weight.blend(start[x], startMean, end[x], endMean)
-		}
-	})
-	return tile
-}
-
-func blendedAcrossTheSeamAlongV(raster imageio.Raster, overlap int) imageio.Raster {
-	width := raster.Width
-	tile := imageio.Raster{Width: width, Height: raster.Height - overlap}
-	tile.Values = make([]float32, tile.Width*tile.Height)
-	copy(tile.Values, raster.Values)
-	start, end := raster.Values[:overlap*width], raster.Values[tile.Height*width:]
-	startMeans, endMeans := meansOfColumns(start, width), meansOfColumns(end, width)
-	for row, weight := range seamWeights(overlap) {
-		target := tile.Values[row*width:][:width]
-		for x := range target {
-			target[x] = weight.blend(start[row*width+x], startMeans[x], end[row*width+x], endMeans[x])
-		}
-	}
-	return tile
-}
-
-func meansOfColumns(values []float32, width int) []float32 {
-	sums := make([]float64, width)
-	for i, value := range values {
-		sums[i%width] += float64(value)
-	}
-	rows := len(values) / width
-	means := make([]float32, width)
-	for x, sum := range sums {
-		means[x] = float32(sum / float64(rows))
-	}
-	return means
-}
-
-type seamWeight struct {
-	start, end, detailGain float32
-}
-
-func seamWeights(overlap int) []seamWeight {
-	weights := make([]seamWeight, overlap)
-	for i := range weights {
-		start := (float64(i) + 0.5) / float64(overlap)
-		end := 1 - start
-		weights[i] = seamWeight{
-			start:      float32(start),
-			end:        float32(end),
-			detailGain: float32(1 / math.Sqrt(start*start+end*end)),
-		}
-	}
-	return weights
-}
-
-// blend - 帯の平均からの差 (細かい模様) だけを、重みの二乗和の平方根で割って強める。
-// 重みの和を 1 にするだけでは、互いに無関係な模様を混ぜた帯のコントラストが下がり、帯がぼやけて見える。
-// 平均まで強めると、両端に共通する緩やかな明暗 (V 方向に伸びる轍など) が帯の中だけ濃くなる。
-func (w seamWeight) blend(start, startMean, end, endMean float32) float32 {
-	return startMean*w.start + endMean*w.end + ((start-startMean)*w.start+(end-endMean)*w.end)*w.detailGain
 }

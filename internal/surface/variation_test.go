@@ -11,6 +11,11 @@ import (
 	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
 )
 
+const (
+	largestSizePerTile  = 2.46
+	tooLargeSizePerTile = 2.48
+)
+
 var (
 	sixteenthMeterPixels = surface.Grid{Width: 512, Height: 512, SizeU: 32, SizeV: 32}
 
@@ -62,14 +67,14 @@ func TestVariationSpreadsTheBrightnessAndTheSmoothnessAroundTheirMeansByItsStren
 	varied := generate(t, flatSurfaceWithVariations(variation(1, 1, 0.05, 0.02)), seed, sixteenthMeterPixels)
 
 	brightness := brightnessChange(varied)
-	if deviation := standardDeviationOf(brightness); !withinRatio(deviation, 0.05, 0.05) {
+	if deviation := standardDeviationOf(brightness); !withinRatio(deviation, 0.05, 0.001) {
 		t.Errorf("the brightness deviates by %v of the base color; want 0.05", deviation)
 	}
 	if mean := meanOf(brightness); math.Abs(mean) > 1e-5 {
 		t.Errorf("the mean brightness changes by %v of the base color; want 0", mean)
 	}
 	smoothness := difference(varied.Smoothness, plain.Smoothness)
-	if deviation := standardDeviationOf(smoothness); !withinRatio(deviation, 0.02, 0.05) {
+	if deviation := standardDeviationOf(smoothness); !withinRatio(deviation, 0.02, 0.001) {
 		t.Errorf("the smoothness deviates by %v; want 0.02", deviation)
 	}
 	if mean := meanOf(smoothness); math.Abs(mean) > 1e-5 {
@@ -172,25 +177,21 @@ func TestVariationChangesOnlyTheChannelsItHasAStrengthFor(t *testing.T) {
 	}
 }
 
-func TestVariationOfCoarsePixelsIsTheAverageOfTheFinePixelsTheyCover(t *testing.T) {
+func TestVariationStaysInPlaceAndKeepsItsStrengthAtEveryResolution(t *testing.T) {
 	fineGrid := surface.Grid{Width: 256, Height: 192, SizeU: 0.64, SizeV: 0.48}
-	const blockSize = 4
-	config := flatSurfaceWithVariations(variation(0.15, 0.2, 0.05, 0.02))
+	const blockSize, strength = 4, 0.05
+	config := flatSurfaceWithVariations(variation(0.15, 0.2, strength, 0))
 
-	coarse := generate(t, config, seed, tenMillimeterPixels)
-	fine := generate(t, config, seed, fineGrid)
+	coarse := brightnessChange(generate(t, config, seed, tenMillimeterPixels))
+	fine := brightnessChange(generate(t, config, seed, fineGrid))
 
-	tests := []struct {
-		name         string
-		coarse, fine []float32
-	}{
-		{"linear red", linearRed(coarse.Color), linearRed(fine.Color)},
-		{"smoothness", coarse.Smoothness, fine.Smoothness},
+	averaged := averagedOverBlocks(fine, fineGrid.Width, fineGrid.Height, blockSize, blockSize)
+	if difference := largestDifference(coarse, averaged); difference > 0.01*strength {
+		t.Errorf("a coarse pixel differs from the average of its fine pixels by %v; want less than 1%% of the strength", difference)
 	}
-	for _, test := range tests {
-		averaged := averagedOverBlocks(test.fine, fineGrid.Width, fineGrid.Height, blockSize, blockSize)
-		if difference := largestDifference(test.coarse, averaged); difference > 1e-5 {
-			t.Errorf("%s: a coarse pixel differs from the average of its fine pixels by %v", test.name, difference)
+	for _, brightness := range [][]float32{coarse, fine} {
+		if deviation := standardDeviationOf(brightness); !withinRatio(deviation, strength, 0.001) {
+			t.Errorf("the brightness deviates by %v of the base color; want %v", deviation, strength)
 		}
 	}
 }
@@ -203,7 +204,7 @@ func TestVariationContinuesAcrossTheTileBoundaries(t *testing.T) {
 		sizeMeters float64
 	}{
 		{"size that does not divide the tile", 0.7},
-		{"size larger than the tile", 10},
+		{"size more than twice as large as the tile", 9},
 	}
 	for _, test := range tests {
 		config := flatSurfaceWithVariations(variation(test.sizeMeters, test.sizeMeters, 0.05, 0))
@@ -233,7 +234,7 @@ func TestVariationLargerThanTheSurfaceInOneDirectionSpreadsTheBrightnessByItsStr
 		grid      surface.Grid
 		variation surface.Variation
 	}{
-		{"three times as long as the tile", longTile, variation(1, 1.5, 0.05, 0)},
+		{"2.4 times as long as the tile", longTile, variation(1, 1.2, 0.05, 0)},
 		{"twenty times as long as the tile", longTile, variation(1, 10, 0.05, 0)},
 		{"twenty times as wide as the tile", narrowTile, variation(10, 1, 0.05, 0)},
 		{"twenty times as wide as a surface that is not tileable along U", narrowSurfaceWithEdges, variation(10, 1, 0.05, 0)},
@@ -241,7 +242,7 @@ func TestVariationLargerThanTheSurfaceInOneDirectionSpreadsTheBrightnessByItsStr
 	for _, test := range tests {
 		varied := generate(t, flatSurfaceWithVariations(test.variation), seed, test.grid)
 
-		if deviation := standardDeviationOf(brightnessChange(varied)); !withinRatio(deviation, 0.05, 0.1) {
+		if deviation := standardDeviationOf(brightnessChange(varied)); !withinRatio(deviation, 0.05, 0.001) {
 			t.Errorf("%s: the brightness deviates by %v of the base color; want 0.05", test.name, deviation)
 		}
 	}
@@ -278,7 +279,7 @@ func TestVariationChangesTheBrightnessOfAColorImage(t *testing.T) {
 
 	linearGray := float64(gray(128.0 / 255).Linear().R)
 	brightness := scaled(linearRed(varied.Color), -1, 1/linearGray)
-	if deviation := standardDeviationOf(brightness); !withinRatio(deviation, 0.05, 0.05) {
+	if deviation := standardDeviationOf(brightness); !withinRatio(deviation, 0.05, 0.001) {
 		t.Errorf("the brightness deviates by %v of the color of the image; want 0.05", deviation)
 	}
 }
@@ -300,13 +301,66 @@ func TestVariationKeepsTheSmoothnessOfAnImageBetweenZeroAndOne(t *testing.T) {
 }
 
 func TestUndulationPatternSpreadsAroundZeroWithADeviationOfOne(t *testing.T) {
-	pattern := surface.UndulationPattern(seed, 0, surface.SizeUV{U: 1, V: 1}, sixteenthMeterPixels)
-
-	if mean := meanOf(pattern); math.Abs(mean) > 1e-5 {
-		t.Errorf("the mean is %v; want 0", mean)
+	tests := []struct {
+		name string
+		grid surface.Grid
+	}{
+		{"surface much larger than the pattern", surface.Grid{Width: 64, Height: 64, SizeU: 20, SizeV: 20}},
+		{"surface of the size of the pattern", surface.Grid{Width: 64, Height: 64, SizeU: 1, SizeV: 1}},
+		{"smallest tile in which the pattern varies", surface.Grid{Width: 64, Height: 64, SizeU: 1 / largestSizePerTile, SizeV: 1 / largestSizePerTile, TileableU: true}},
+		{"narrow strip of the pattern", surface.Grid{Width: 4, Height: 64, SizeU: 0.002, SizeV: 20}},
 	}
-	if deviation := standardDeviationOf(pattern); !withinRatio(deviation, 1, 0.05) {
-		t.Errorf("the pattern deviates by %v; want 1", deviation)
+	for _, test := range tests {
+		pattern := surface.UndulationPattern(seed, 0, surface.SizeUV{U: 1, V: 1}, test.grid)
+
+		if mean := meanOf(pattern); math.Abs(mean) > 1e-5 {
+			t.Errorf("%s: the mean is %v; want 0", test.name, mean)
+		}
+		if deviation := standardDeviationOf(pattern); !withinRatio(deviation, 1, 1e-3) {
+			t.Errorf("%s: the pattern deviates by %v; want 1", test.name, deviation)
+		}
+	}
+}
+
+func TestPatternVariesOnlyAlongTheSidesThatAreLongEnoughForItsSize(t *testing.T) {
+	const pixels, visible = 64, 0.01
+	largest, tooLarge := largestSizePerTile, tooLargeSizePerTile
+	tests := []struct {
+		name                   string
+		sizeMeters             surface.SizeUV
+		tileableU              bool
+		wantAlongU, wantAlongV bool
+	}{
+		{"both sides long enough", surface.SizeUV{U: largest, V: largest}, true, true, true},
+		{"too short along U", surface.SizeUV{U: tooLarge, V: largest}, true, false, true},
+		{"too short along V", surface.SizeUV{U: largest, V: tooLarge}, true, true, false},
+		{"too short along V and not tileable along U", surface.SizeUV{U: tooLarge, V: tooLarge}, false, true, false},
+		{"twenty times too short along V and not tileable along U", surface.SizeUV{U: 20, V: 20}, false, true, false},
+	}
+	for _, test := range tests {
+		grid := surface.Grid{Width: pixels, Height: pixels, SizeU: 1, SizeV: 1, TileableU: test.tileableU}
+
+		pattern := surface.UndulationPattern(seed, 0, test.sizeMeters, grid)
+
+		if change := rootMeanSquareDifferenceOfColumns(pattern, pixels, 0, pixels/2); (change > visible) != test.wantAlongU {
+			t.Errorf("%s: the pattern changes by %v along U; want a change: %v", test.name, change, test.wantAlongU)
+		}
+		if change := rootMeanSquareDifference(pattern[:pixels], pattern[pixels*pixels/2:][:pixels]); (change > visible) != test.wantAlongV {
+			t.Errorf("%s: the pattern changes by %v along V; want a change: %v", test.name, change, test.wantAlongV)
+		}
+	}
+}
+
+func TestPatternTooLargeForBothSidesOfTheTileIsZero(t *testing.T) {
+	const pixels = 64
+	grid := surface.Grid{Width: pixels, Height: pixels, SizeU: 1, SizeV: 1, TileableU: true}
+	for _, sizeMeters := range []float64{tooLargeSizePerTile, 6, 20} {
+		pattern := surface.UndulationPattern(seed, 0, surface.SizeUV{U: sizeMeters, V: sizeMeters}, grid)
+
+		if !slices.Equal(pattern, make([]float32, pixels*pixels)) {
+			lowest, highest := rangeOf(pattern)
+			t.Errorf("size of %v tiles: the pattern ranges from %v to %v; want 0 everywhere", sizeMeters, lowest, highest)
+		}
 	}
 }
 

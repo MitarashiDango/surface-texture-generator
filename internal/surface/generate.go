@@ -42,7 +42,7 @@ func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFail
 func GenerateWithExposureChange(config Config, seed int32, grid Grid, change ExposureChange) (Channels, *imageio.LoadFailure) {
 	lattice := newGrainLattice(grid, config.GrainMillimeters)
 	files := imageio.NewFiles()
-	placement := imagePlacement{seamBlend: config.SeamBlend, sizeMeters: config.ImageSizeMeters, grid: grid}
+	placement := &imagePlacement{seamBlend: config.SeamBlend, sizeMeters: config.ImageSizeMeters, grid: grid}
 	channels := Channels{Grid: grid}
 	shadeGain := float32(1)
 	var stones stoneChannels
@@ -57,6 +57,9 @@ func GenerateWithExposureChange(config Config, seed int32, grid Grid, change Exp
 		linearize(colorImage)
 		if config.Color.Flatten.Strength > 0 {
 			flatten(colorImage, config.Color.Flatten)
+		}
+		if config.SeamBlend.U || config.SeamBlend.V {
+			placement.seamCuts = newSeamCuts(guideOfColors(colorImage), config.SeamBlend)
 		}
 	}
 
@@ -114,7 +117,7 @@ func GenerateWithExposureChange(config Config, seed int32, grid Grid, change Exp
 	return channels, nil
 }
 
-func scalarChannel(config Scalar, files *imageio.Files, placement imagePlacement, procedural func() []float32) ([]float32, *imageio.LoadFailure) {
+func scalarChannel(config Scalar, files *imageio.Files, placement *imagePlacement, procedural func() []float32) ([]float32, *imageio.LoadFailure) {
 	if config.Source == ScalarProcedural {
 		return procedural(), nil
 	}

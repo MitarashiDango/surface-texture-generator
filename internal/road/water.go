@@ -1,8 +1,6 @@
 package road
 
 import (
-	"math"
-
 	"github.com/MitarashiDango/surface-texture-generator/internal/srgb"
 	"github.com/MitarashiDango/surface-texture-generator/internal/surface"
 )
@@ -13,11 +11,10 @@ const (
 	dampReachMillimeters = 2.0
 	fullFilmMillimeters  = 0.5
 	waterSmoothness      = 0.95
-	wideUndulationWeight = 0.9
+	fineUndulationRatio  = 0.5
 )
 
 var (
-	fineUndulationWeight = float32(math.Sqrt(1 - wideUndulationWeight*wideUndulationWeight))
 	wideUndulationMeters = surface.SizeUV{U: 1.5, V: 3.0}
 	fineUndulationMeters = surface.SizeUV{U: 0.4, V: 0.7}
 )
@@ -28,11 +25,11 @@ func undulationOfGround(config Config, grid surface.Grid) []float32 {
 	if puddles == nil || puddles.UndulationMillimeters == 0 {
 		return nil
 	}
-	deviationMillimeters := float32(puddles.UndulationMillimeters)
+	wideMillimeters := float32(puddles.UndulationMillimeters)
 	undulation := surface.UndulationPattern(config.Seed, 0, wideUndulationMeters, grid)
 	fine := surface.UndulationPattern(config.Seed, 1, fineUndulationMeters, grid)
 	for i, wide := range undulation {
-		undulation[i] = (wide*wideUndulationWeight + fine[i]*fineUndulationWeight) * deviationMillimeters
+		undulation[i] = (wide + fine[i]*fineUndulationRatio) * wideMillimeters
 	}
 	return undulation
 }

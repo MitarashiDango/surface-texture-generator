@@ -3,6 +3,7 @@ package surface_test
 import (
 	"image/color"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/imageio"
@@ -12,8 +13,8 @@ import (
 )
 
 const (
-	firstOfTheBand  = 0.8927189
-	secondOfTheBand = 0.2867544
+	firstOfTheBand  = 0.25*0.3 + 0.75*0.5 + (1 - 0.5)
+	secondOfTheBand = 0.75*0.3 + 0.25*0.5 + (0.4 - 0.3)
 )
 
 var (
@@ -310,7 +311,7 @@ func TestSeamBlendOverlapsTheEndOfTheImageOntoItsStartAlongV(t *testing.T) {
 		firstOfTheBand, secondOfTheBand, 0.6, 0.8, 0.6, 0.4)
 }
 
-func TestSeamBlendMixesTheBrightnessSharedByBothEndsWithoutStrengtheningIt(t *testing.T) {
+func TestSeamBlendKeepsTheBrightnessSharedByBothEnds(t *testing.T) {
 	bright, dark := []uint8{255, 255, 255, 255}, []uint8{51, 51, 51, 51}
 	brightThenDark := []uint8{255, 51}
 	alongU := flatSurfaceWithImages(2, 4, surface.SeamBlend{U: true, OverlapRatio: 0.5})
@@ -321,12 +322,12 @@ func TestSeamBlendMixesTheBrightnessSharedByBothEndsWithoutStrengtheningIt(t *te
 	rowsOfTheSameBrightness := generate(t, alongU, seed, oneMeterPixels(2, 4))
 	columnsOfTheSameBrightness := generate(t, alongV, seed, oneMeterPixels(2, 2))
 
-	assertValues(t, "height blended along U", rowsOfTheSameBrightness.HeightMillimeters,
+	assertValues(t, "height joined along U", rowsOfTheSameBrightness.HeightMillimeters,
 		0.2, 0.2,
 		0.2, 0.2,
 		1, 1,
 		1, 1)
-	assertValues(t, "height blended along V", columnsOfTheSameBrightness.HeightMillimeters,
+	assertValues(t, "height joined along V", columnsOfTheSameBrightness.HeightMillimeters,
 		1, 0.2,
 		1, 0.2)
 }
@@ -367,6 +368,7 @@ func TestSeamBlendRoundsTheOverlapToWholePixelsUpToHalfOfTheImage(t *testing.T) 
 		{"1.5 pixels become 2", 0.25, []uint8{0, 0, 51, 102, 0, 0}, 4, []float32{0.2, 0.4}, 2},
 		{"1.25 pixels become 1", 0.25, []uint8{0, 51, 102, 153, 0}, 4, []float32{0.2, 0.4, 0.6}, 1},
 		{"half of 3 pixels becomes 1", 0.5, []uint8{51, 102, 51}, 2, []float32{0.4}, 1},
+		{"0.45 pixels become 0", 0.15, []uint8{51, 102, 153}, 3, []float32{0.2, 0.4, 0.6}, 0},
 	}
 	for _, test := range tests {
 		config := flatSurfaceWithImages(float64(test.tilePixels), 1, surface.SeamBlend{U: true, OverlapRatio: test.overlapRatio})
@@ -380,25 +382,33 @@ func TestSeamBlendRoundsTheOverlapToWholePixelsUpToHalfOfTheImage(t *testing.T) 
 	}
 }
 
-func TestSeamBlendKeepsAUniformColor(t *testing.T) {
-	uniform := []color.NRGBA{opaque(51, 102, 153), opaque(51, 102, 153), opaque(51, 102, 153), opaque(51, 102, 153)}
-	config := flatSurfaceWithImages(2, 2, surface.SeamBlend{U: true, V: true, OverlapRatio: 0.5})
-	config.Color = colorImage(imagetest.Color(t, uniform, uniform, uniform, uniform))
+func TestSeamBlendOfOnePixelIsTheMeanOfBothEnds(t *testing.T) {
+	config := flatSurfaceWithImages(3, 1, surface.SeamBlend{U: true, OverlapRatio: 0.25})
+	config.Height = heightOfOneMillimeterFromBlackToWhite(imagetest.Gray(t, []uint8{0, 51, 102, 204}))
 
-	channels := generate(t, config, seed, oneMeterPixels(2, 2))
+	channels := generate(t, config, seed, oneMeterPixels(3, 1))
 
-	sameColor := srgb.RGB{R: 0.2, G: 0.4, B: 0.6}
-	assertColors(t, channels.Color, sameColor, sameColor, sameColor, sameColor)
+	assertValues(t, "height", channels.HeightMillimeters, 0.4, 0.2, 0.4)
 }
 
-func TestSeamBlendMixesColorsInLinearSpace(t *testing.T) {
-	const srgbOfBlackAndWhiteMixedInLinearSpace = 0.4658377
+func TestSeamBlendKeepsAUniformColor(t *testing.T) {
+	uniform := slices.Repeat([]color.NRGBA{opaque(51, 102, 153)}, 8)
+	config := flatSurfaceWithImages(4, 4, surface.SeamBlend{U: true, V: true, OverlapRatio: 0.5})
+	config.Color = colorImage(imagetest.Color(t, slices.Repeat([][]color.NRGBA{uniform}, 8)...))
+
+	channels := generate(t, config, seed, oneMeterPixels(4, 4))
+
+	assertColors(t, channels.Color, slices.Repeat([]srgb.RGB{{R: 0.2, G: 0.4, B: 0.6}}, 16)...)
+}
+
+func TestSeamBlendMixesTheMeanColorsOfBothEndsInLinearSpace(t *testing.T) {
+	const srgbOfLinearOneQuarter, srgbOfLinearThreeQuarters = 0.5370987, 0.8808250
 	config := flatSurfaceWithImages(2, 1, surface.SeamBlend{U: true, OverlapRatio: 0.5})
-	config.Color = colorImage(imagetest.Color(t, []color.NRGBA{grayOf(255), grayOf(0), grayOf(0), grayOf(255)}))
+	config.Color = colorImage(imagetest.Color(t, []color.NRGBA{grayOf(255), grayOf(255), grayOf(0), grayOf(0)}))
 
 	channels := generate(t, config, seed, oneMeterPixels(2, 1))
 
-	assertColors(t, channels.Color, gray(srgbOfBlackAndWhiteMixedInLinearSpace), gray(srgbOfBlackAndWhiteMixedInLinearSpace))
+	assertColors(t, channels.Color, gray(srgbOfLinearOneQuarter), gray(srgbOfLinearThreeQuarters))
 }
 
 func TestSmoothnessAndAOFromImagesStayBetweenZeroAndOneAfterSeamBlending(t *testing.T) {
@@ -411,7 +421,11 @@ func TestSmoothnessAndAOFromImagesStayBetweenZeroAndOneAfterSeamBlending(t *test
 
 	channels := generate(t, config, seed, oneMeterPixels(2, 1))
 
-	const aboveWhite, belowWhite, aboveBlack = 1.0993416, 0.7168861, 0.2831139
+	const (
+		aboveWhite = 0.25*1 + 0.75*0.5 + (1 - 0.5)
+		belowWhite = 0.75*1 + 0.25*0.5
+		aboveBlack = 0.25 * 0.5
+	)
 	assertValues(t, "height, which is not limited", channels.HeightMillimeters, aboveWhite, belowWhite)
 	assertValues(t, "smoothness", channels.Smoothness, 1, belowWhite)
 	assertValues(t, "AO", channels.AO, 0, aboveBlack)

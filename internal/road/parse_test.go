@@ -149,7 +149,8 @@ func TestParseReadsEveryField(t *testing.T) {
 			"puddles": {"levelMillimeters": -2.5, "undulationMillimeters": 0},
 			"linePeeling": 0.75,
 			"paintLeveling": 1,
-			"paintThicknessMillimeters": 0
+			"paintThicknessMillimeters": 0,
+			"cracks": {"amount": 1, "sizeMeters": 0.3, "widthMillimeters": 5, "depthMillimeters": 0}
 		}
 	}`)
 
@@ -249,6 +250,7 @@ func TestParseReadsEveryField(t *testing.T) {
 			LinePeeling:               0.75,
 			PaintLeveling:             1,
 			PaintThicknessMillimeters: 0,
+			Cracks:                    &road.Cracks{Amount: 1, SizeMeters: 0.3, WidthMillimeters: 5, DepthMillimeters: 0},
 		},
 	}
 	if !reflect.DeepEqual(config, want) {
@@ -280,12 +282,21 @@ func TestParseAcceptsZeroForThePeelingAndTheLevelingOfThePaint(t *testing.T) {
 	}
 }
 
-func TestParseFillsTheOmittedUndulationOfPuddlesWithOneMillimeter(t *testing.T) {
+func TestParseFillsTheOmittedUndulationOfPuddlesWithItsDefault(t *testing.T) {
 	config := parseValid(t, t.TempDir(), `{"schemaVersion": 1, "lanes": [{}], "lines": [{}, {}], "weathering": {"puddles": {"levelMillimeters": 0}}}`)
 
-	want := road.Puddles{LevelMillimeters: 0, UndulationMillimeters: 1.0}
+	want := road.Puddles{LevelMillimeters: 0, UndulationMillimeters: 0.9}
 	if got := *config.Weathering.Puddles; got != want {
 		t.Errorf("puddles = %+v; want %+v", got, want)
+	}
+}
+
+func TestParseFillsTheOmittedFieldsOfTheCracksWithDefaults(t *testing.T) {
+	config := parseValid(t, t.TempDir(), `{"schemaVersion": 1, "lanes": [{}], "lines": [{}, {}], "weathering": {"cracks": {"amount": 0}}}`)
+
+	want := road.Cracks{Amount: 0, SizeMeters: 0.15, WidthMillimeters: 2.0, DepthMillimeters: 4.0}
+	if got := *config.Weathering.Cracks; got != want {
+		t.Errorf("cracks = %+v; want %+v", got, want)
 	}
 }
 
@@ -499,6 +510,13 @@ func TestParseReportsProblems(t *testing.T) {
 		{"paint leveling below 0", top(`"weathering": {"paintLeveling": -0.001}`), []string{"weathering.paintLeveling"}},
 		{"paint leveling is a string", top(`"weathering": {"paintLeveling": "0.8"}`), []string{"weathering.paintLeveling"}},
 		{"negative paint thickness", top(`"weathering": {"paintThicknessMillimeters": -0.001}`), []string{"weathering.paintThicknessMillimeters"}},
+		{"cracks is not an object", top(`"weathering": {"cracks": 0.5}`), []string{"weathering.cracks"}},
+		{"cracks without an amount", top(`"weathering": {"cracks": {"widthMillimeters": 2}}`), []string{"weathering.cracks.amount"}},
+		{"amount of the cracks above 1", top(`"weathering": {"cracks": {"amount": 1.001}}`), []string{"weathering.cracks.amount"}},
+		{"amount of the cracks below 0", top(`"weathering": {"cracks": {"amount": -0.001}}`), []string{"weathering.cracks.amount"}},
+		{"size and width of the cracks of 0", top(`"weathering": {"cracks": {"amount": 1, "sizeMeters": 0, "widthMillimeters": 0}}`), []string{"weathering.cracks.sizeMeters", "weathering.cracks.widthMillimeters"}},
+		{"negative depth of the cracks", top(`"weathering": {"cracks": {"amount": 1, "depthMillimeters": -0.001}}`), []string{"weathering.cracks.depthMillimeters"}},
+		{"unknown crack field", top(`"weathering": {"cracks": {"amount": 1, "lengthMeters": 1}}`), []string{"weathering.cracks.lengthMeters"}},
 		{"unknown weathering field", top(`"weathering": {"paintHeightStrength": 1.0}`), []string{"weathering.paintHeightStrength"}},
 
 		{

@@ -172,7 +172,15 @@ func parseWeathering(object *configjson.Object) Weathering {
 	if puddles := object.Object("puddles"); puddles != nil {
 		weathering.Puddles = &Puddles{
 			LevelMillimeters:      puddles.RequiredNumber("levelMillimeters", configjson.Any),
-			UndulationMillimeters: puddles.Number("undulationMillimeters", 1.0, configjson.NonNegative),
+			UndulationMillimeters: puddles.Number("undulationMillimeters", 0.9, configjson.NonNegative),
+		}
+	}
+	if cracks := object.Object("cracks"); cracks != nil {
+		weathering.Cracks = &Cracks{
+			Amount:           cracks.RequiredNumber("amount", unitInterval),
+			SizeMeters:       cracks.Number("sizeMeters", 0.15, configjson.Positive),
+			WidthMillimeters: cracks.Number("widthMillimeters", 2.0, configjson.Positive),
+			DepthMillimeters: cracks.Number("depthMillimeters", 4.0, configjson.NonNegative),
 		}
 	}
 	return weathering

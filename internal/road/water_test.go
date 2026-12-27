@@ -379,15 +379,16 @@ func largeFlatGroundAboveTheWater(undulationMillimeters float64) road.Config {
 
 func TestUndulationSpreadsTheHeightOfTheGroundAroundItsMean(t *testing.T) {
 	const widthOfTenCentimeterPixels, rows = 200, 1000
+	const wideMillimeters, narrowMillimeters = 1.5, 0.75
 
-	channels := renderRows(t, largeFlatGroundAboveTheWater(1.5), widthOfTenCentimeterPixels, rows)
+	channels := renderRows(t, largeFlatGroundAboveTheWater(wideMillimeters), widthOfTenCentimeterPixels, rows)
 
 	mean, deviation := meanAndDeviationOf(channels.HeightMillimeters)
 	if mean < -0.01 || mean > 0.01 {
 		t.Errorf("the mean height of the ground is %v mm; want 0", mean)
 	}
-	if deviation < 1.35 || deviation > 1.65 {
-		t.Errorf("the height of the ground deviates by %v mm; want about 1.5", deviation)
+	if want := math.Hypot(wideMillimeters, narrowMillimeters); math.Abs(deviation-want) > 0.05*want {
+		t.Errorf("the height of the ground deviates by %v mm; want about %v", deviation, want)
 	}
 }
 
@@ -416,8 +417,8 @@ func TestUndulationIsLongerAlongTheRoadThanAcrossIt(t *testing.T) {
 	}
 }
 
-func TestUndulationAddsAWideAndANarrowPatternThatAreIndependent(t *testing.T) {
-	config := flatGroundWithPuddles(-50, 1)
+func TestUndulationAddsAWidePatternOfItsMillimetersAndANarrowPatternOfHalfAsMuch(t *testing.T) {
+	config := flatGroundWithPuddles(-50, 3)
 	config.Seed = 7
 	config.TileLengthMeters = 10
 
@@ -426,7 +427,7 @@ func TestUndulationAddsAWideAndANarrowPatternThatAreIndependent(t *testing.T) {
 	wide := surface.UndulationPattern(config.Seed, 0, surface.SizeUV{U: 1.5, V: 3}, channels.Grid)
 	narrow := surface.UndulationPattern(config.Seed, 1, surface.SizeUV{U: 0.4, V: 0.7}, channels.Grid)
 	for pixel := range channels.HeightMillimeters {
-		assertHeightAt(t, "ground", channels, pixel, 0.9*wide[pixel]+0.4358899*narrow[pixel])
+		assertHeightAt(t, "ground", channels, pixel, 3*wide[pixel]+1.5*narrow[pixel])
 	}
 }
 

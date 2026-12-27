@@ -34,6 +34,7 @@ const (
 	streamSmoothNoise    randomStream = 900
 	streamUndulation     randomStream = 1000
 	streamPeeling        randomStream = 1100
+	streamCracks         randomStream = 1200
 )
 
 type randomSource struct {

@@ -37,6 +37,7 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 	peeling := newPeeling(config, grid, channels.HeightMillimeters)
 	leveling := newLeveling(config.Weathering, channels.HeightMillimeters)
 	water := newWater(config.Weathering, channels.HeightMillimeters)
+	cracks := newCracks(config, grid)
 	parallel.Rows(grid.Height, func(y int) {
 		for x, column := range columns {
 			i := y*grid.Width + x
@@ -74,6 +75,9 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 				channels.AO[i] = leveledAO
 			}
 			channels.HeightMillimeters[i] = groundMillimeters + covered.paintMillimeters
+			if cracks != nil {
+				cracks.carve(channels, i)
+			}
 			if water != nil {
 				water.wet(channels, i)
 			}

@@ -72,6 +72,7 @@ func TestNamesListsThePresetsInTheDocumentedOrder(t *testing.T) {
 		"mountain-no-overtaking-tire-tracks",
 		"mountain-no-overtaking-puddles",
 		"mountain-no-overtaking-peeling",
+		"mountain-no-overtaking-cracks",
 	}
 	if got := preset.Names(); !reflect.DeepEqual(got, want) {
 		t.Errorf("Names() = %v; want %v", got, want)
@@ -207,7 +208,7 @@ func TestTireTracksPresetDiffersFromItsPlainPresetOnlyByTheTireTracksAndTheOil(t
 func TestPuddlesPresetDiffersFromTheTireTracksPresetOnlyByTheWetnessAndThePuddles(t *testing.T) {
 	want := load(t, "mountain-no-overtaking-tire-tracks")
 	want.Weathering.Wetness = 0.3
-	want.Weathering.Puddles = &road.Puddles{LevelMillimeters: -2.5, UndulationMillimeters: 1.0}
+	want.Weathering.Puddles = &road.Puddles{LevelMillimeters: -2.5, UndulationMillimeters: 0.9}
 
 	if got := load(t, "mountain-no-overtaking-puddles"); !reflect.DeepEqual(got, want) {
 		t.Errorf("mountain-no-overtaking-puddles:\ngot  %+v\nwant %+v", got, want)
@@ -222,6 +223,15 @@ func TestPeelingPresetDiffersFromTheTireTracksPresetOnlyByTheWearThePeelingAndTh
 
 	if got := load(t, "mountain-no-overtaking-peeling"); !reflect.DeepEqual(got, want) {
 		t.Errorf("mountain-no-overtaking-peeling:\ngot  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestCracksPresetDiffersFromTheTireTracksPresetOnlyByTheCracks(t *testing.T) {
+	want := load(t, "mountain-no-overtaking-tire-tracks")
+	want.Weathering.Cracks = &road.Cracks{Amount: 0.5, SizeMeters: 0.15, WidthMillimeters: 3.0, DepthMillimeters: 4.0}
+
+	if got := load(t, "mountain-no-overtaking-cracks"); !reflect.DeepEqual(got, want) {
+		t.Errorf("mountain-no-overtaking-cracks:\ngot  %+v\nwant %+v", got, want)
 	}
 }
 
@@ -241,6 +251,7 @@ func TestPresetsHaveTheDocumentedRoadWidthAndNoWarnings(t *testing.T) {
 		{"mountain-no-overtaking-tire-tracks", 7.95},
 		{"mountain-no-overtaking-puddles", 7.95},
 		{"mountain-no-overtaking-peeling", 7.95},
+		{"mountain-no-overtaking-cracks", 7.95},
 	}
 	for _, test := range tests {
 		config := load(t, test.name)

@@ -104,9 +104,17 @@ type Weathering struct {
 	LinePeeling                  float64
 	PaintLeveling                float64
 	PaintThicknessMillimeters    float64
+	Cracks                       *Cracks
 }
 
 type Puddles struct {
 	LevelMillimeters      float64
 	UndulationMillimeters float64
+}
+
+type Cracks struct {
+	Amount           float64
+	SizeMeters       float64
+	WidthMillimeters float64
+	DepthMillimeters float64
 }

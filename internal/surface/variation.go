@@ -15,6 +15,13 @@ const blurDeviationsPerVariation = math.Pi * math.Sqrt2
 // 端のセルで打ち切ると、端から半セルの範囲でムラが U 方向に変化しなくなる。
 const cellsBeyondEachEdge = 1
 
+// smallestDeviationOfPattern - セルが 1 個のみのタイルでも、パターンは float32 の丸め誤差によってわずかにばらつく。0 と比較すると、このばらつきがムラとして強められる。
+const smallestDeviationOfPattern = 1e-6
+
+// mostCellsWithoutVariation - 4 個以下のセルを折り返してぼかすと、残る変化が、ぼかしの範囲を打ち切ったことによる誤差と同程度まで小さくなる。
+// この変化を標準化すると、誤差が模様として強められる。そのため、セル数がこの値以下の方向にはムラを変化させない。
+const mostCellsWithoutVariation = 4
+
 func applyVariations(variations []Variation, seed int32, channels Channels) {
 	grid := channels.Grid
 	var colorChange, smoothnessChange []float32
@@ -58,13 +65,13 @@ func variationPattern(source randomSource, sizeMeters SizeUV, grid Grid) []float
 	cellsAlongU := grid.SizeU / sizeMeters.U * cellsPerVariation
 	cellsAlongV := grid.SizeV / sizeMeters.V * cellsPerVariation
 
-	cells := cellGrid{rows: max(1, int(math.Round(cellsAlongV))), tileableU: grid.TileableU}
+	cells := cellGrid{rows: cellsWrappingAround(cellsAlongV), tileableU: grid.TileableU}
 	tapsV := resample.LatticeTaps(grid.Height, float64(cells.rows)/float64(grid.Height), func(cell int) int {
 		return resample.Wrap(cell, cells.rows)
 	})
 	var tapsU [][]resample.Tap
 	if grid.TileableU {
-		cells.cols = max(1, int(math.Round(cellsAlongU)))
+		cells.cols = cellsWrappingAround(cellsAlongU)
 		tapsU = resample.LatticeTaps(grid.Width, float64(cells.cols)/float64(grid.Width), func(cell int) int {
 			return resample.Wrap(cell, cells.cols)
 		})
@@ -76,39 +83,36 @@ func variationPattern(source randomSource, sizeMeters SizeUV, grid Grid) []float
 	}
 
 	pattern := resample.Rows(blurredNoise(source, cells, coarseBlurSigma), cells.cols, tapsU, tapsV)
-	offset, gain := mean(pattern), float32(1/deviationOfBlurredNoise(cells, coarseBlurSigma))
-	for i, value := range pattern {
-		pattern[i] = (value - offset) * gain
-	}
+	standardize(pattern)
 	return pattern
 }
 
-func deviationOfBlurredNoise(cells cellGrid, sigmaCells float64) float64 {
-	kernel := gaussianKernel(sigmaCells)
-	weightsAlongU := kernel
-	if cells.tileableU {
-		weightsAlongU = weightsWrappedAround(kernel, cells.cols)
+func cellsWrappingAround(cellsOfTile float64) int {
+	cells := int(math.Round(cellsOfTile))
+	if cells <= mostCellsWithoutVariation {
+		return 1
 	}
-	weightsAlongV := weightsWrappedAround(kernel, cells.rows)
-
-	deviationOfNoiseBetweenMinusOneAndOne := 1 / math.Sqrt(3)
-	return deviationOfNoiseBetweenMinusOneAndOne * math.Sqrt(sumOfSquares(weightsAlongU)*sumOfSquares(weightsAlongV))
+	return cells
 }
 
-func weightsWrappedAround(kernel []float32, cells int) []float32 {
-	wrapped := make([]float32, cells)
-	for i, weight := range kernel {
-		wrapped[i%cells] += weight
-	}
-	return wrapped
-}
-
-func sumOfSquares(values []float32) float64 {
-	sum := 0.0
+func standardize(values []float32) {
+	sum, sumOfSquares := 0.0, 0.0
 	for _, value := range values {
-		sum += float64(value) * float64(value)
+		sum += float64(value)
 	}
-	return sum
+	average := sum / float64(len(values))
+	for _, value := range values {
+		distance := float64(value) - average
+		sumOfSquares += distance * distance
+	}
+	deviation := math.Sqrt(sumOfSquares / float64(len(values)))
+	if deviation < smallestDeviationOfPattern {
+		clear(values)
+		return
+	}
+	for i, value := range values {
+		values[i] = float32((float64(value) - average) / deviation)
+	}
 }
 
 func UndulationPattern(seed int32, index int, sizeMeters SizeUV, grid Grid) []float32 {

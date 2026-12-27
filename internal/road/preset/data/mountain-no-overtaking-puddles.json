@@ -63,7 +63,7 @@
     "oilStain": 0.6,
     "wetSurface": false,
     "wetness": 0.3,
-    "puddles": { "levelMillimeters": -2.5, "undulationMillimeters": 1.0 },
+    "puddles": { "levelMillimeters": -2.5, "undulationMillimeters": 0.9 },
     "paintThicknessMillimeters": 3.5
   }
 }
