@@ -47,12 +47,22 @@ func newGrainLattice(grid Grid, grainMillimeters float64) grainLattice {
 }
 
 func (l grainLattice) averageOverPixels(values []float32, grid Grid) []float32 {
-	tapsU := resample.LatticeTaps(grid.Width, grid.PixelU()/l.cellU, func(cell int) int {
+	return l.resampled(values, grid, resample.LatticeTaps)
+}
+
+func (l grainLattice) averageCubicOverPixels(values []float32, grid Grid) []float32 {
+	return l.resampled(values, grid, resample.CubicLatticeTaps)
+}
+
+type latticeTaps func(pixels int, cellsPerPixel float64, cellAt func(cell int) int) [][]resample.Tap
+
+func (l grainLattice) resampled(values []float32, grid Grid, taps latticeTaps) []float32 {
+	tapsU := taps(grid.Width, grid.PixelU()/l.cellU, func(cell int) int {
 		if l.tileableU {
 			return resample.Wrap(cell, l.cols)
 		}
 		return resample.Clamp(cell, l.cols)
 	})
-	tapsV := resample.LatticeTaps(grid.Height, grid.PixelV()/l.cellV, func(cell int) int { return resample.Wrap(cell, l.rows) })
+	tapsV := taps(grid.Height, grid.PixelV()/l.cellV, func(cell int) int { return resample.Wrap(cell, l.rows) })
 	return resample.Rows(values, l.cols, tapsU, tapsV)
 }

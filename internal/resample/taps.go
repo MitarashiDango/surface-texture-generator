@@ -6,13 +6,14 @@ import (
 	"github.com/MitarashiDango/surface-texture-generator/internal/parallel"
 )
 
+const centerOfFirstCell = 0.5
+
 type Tap struct {
 	Cell   int
 	Weight float32
 }
 
 func LatticeTaps(pixels int, cellsPerPixel float64, cellAt func(cell int) int) [][]Tap {
-	const centerOfFirstCell = 0.5
 	taps := make([][]Tap, pixels)
 	for pixel := range taps {
 		start := float64(pixel)*cellsPerPixel - centerOfFirstCell
@@ -36,6 +37,33 @@ func integralOfInterpolationWeight(offsetCells float64) float64 {
 		return 1 - (1-offsetCells)*(1-offsetCells)/2
 	}
 	return 1
+}
+
+func CubicLatticeTaps(pixels int, cellsPerPixel float64, cellAt func(cell int) int) [][]Tap {
+	taps := make([][]Tap, pixels)
+	for pixel := range taps {
+		start := float64(pixel)*cellsPerPixel - centerOfFirstCell
+		end := float64(pixel+1)*cellsPerPixel - centerOfFirstCell
+		for cell := int(math.Floor(start)) - 1; cell <= int(math.Ceil(end))+1; cell++ {
+			center := float64(cell)
+			weight := (integralOfCatmullRomWeight(end-center) - integralOfCatmullRomWeight(start-center)) / (end - start)
+			taps[pixel] = append(taps[pixel], Tap{Cell: cellAt(cell), Weight: float32(weight)})
+		}
+	}
+	return taps
+}
+
+func integralOfCatmullRomWeight(offsetCells float64) float64 {
+	switch {
+	case offsetCells > 0:
+		return 1 - integralOfCatmullRomWeight(-offsetCells)
+	case offsetCells <= -2:
+		return 0
+	case offsetCells <= -1:
+		fromEdge := offsetCells + 2
+		return fromEdge * fromEdge * fromEdge * (3*fromEdge - 4) / 24
+	}
+	return 0.5 + offsetCells - offsetCells*offsetCells*offsetCells*(20+9*offsetCells)/24
 }
 
 func ImageTaps(pixels int, cellsPerPixel float64, cellAt func(cell int) int) [][]Tap {

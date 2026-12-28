@@ -423,6 +423,17 @@ func TestSpeckAmountsAreTheSharesOfBrightAndDarkStones(t *testing.T) {
 	}
 }
 
+func TestSpeckHueVariationHasNoEffectOnStones(t *testing.T) {
+	config := stoneSurface()
+	config.Color.SpeckHueVariation = 5
+
+	channels := generate(t, config, seed, tenMillimeterPixels)
+
+	if !reflect.DeepEqual(channels, generate(t, stoneSurface(), seed, tenMillimeterPixels)) {
+		t.Error("the hue variation of specks changed the channels of the stones")
+	}
+}
+
 func TestStoneIntensityMultipliesOnlyTheHeight(t *testing.T) {
 	config := stoneSurface()
 	unit := generate(t, config, seed, tenMillimeterPixels)

@@ -42,6 +42,13 @@ const (
 	NoiseConcrete  NoiseStyle = "concrete"
 )
 
+type Interpolation string
+
+const (
+	InterpolationLinear Interpolation = "linear"
+	InterpolationCubic  Interpolation = "cubic"
+)
+
 const (
 	DefaultGrainMillimeters = 8.0
 	minGrainMillimeters     = 1.0
@@ -84,6 +91,7 @@ type Color struct {
 	BaseColor         srgb.Color
 	BrightSpeckAmount float64
 	DarkSpeckAmount   float64
+	SpeckHueVariation float64
 
 	Image   imageio.File
 	Flatten Flatten
@@ -97,9 +105,10 @@ type Flatten struct {
 type Height struct {
 	Source HeightSource
 
-	Style     NoiseStyle
-	Intensity float64
-	Exposure  float64
+	Style         NoiseStyle
+	Interpolation Interpolation
+	Intensity     float64
+	Exposure      float64
 
 	Image            imageio.Ref
 	RangeMillimeters float64
@@ -159,7 +168,7 @@ func parseColor(object *configjson.Object, baseDir string) Color {
 		return Color{Source: ColorProcedural}
 	}
 	if ColorSource(source) == ColorImage {
-		object.Ignore("baseColor", "brightSpeckAmount", "darkSpeckAmount")
+		object.Ignore("baseColor", "brightSpeckAmount", "darkSpeckAmount", "speckHueVariation")
 		flatten := object.Object("flatten")
 		return Color{
 			Source: ColorImage,
@@ -176,6 +185,7 @@ func parseColor(object *configjson.Object, baseDir string) Color {
 		BaseColor:         object.Color("baseColor", srgb.Color{R: 0x4A, G: 0x48, B: 0x44}),
 		BrightSpeckAmount: object.Number("brightSpeckAmount", 0.015, configjson.Between(0, 1)),
 		DarkSpeckAmount:   object.Number("darkSpeckAmount", 0.008, configjson.Between(0, 1)),
+		SpeckHueVariation: object.Number("speckHueVariation", 0, configjson.Between(0, 5)),
 	}
 	if color.BrightSpeckAmount+color.DarkSpeckAmount > 1 {
 		object.Problem("darkSpeckAmount", "brightSpeckAmount + darkSpeckAmount must be 1 or less")
@@ -196,14 +206,14 @@ func parseHeight(object *configjson.Object, colorSource ColorSource, baseDir str
 	}
 	switch HeightSource(source) {
 	case HeightImage:
-		object.Ignore("style", "intensity", "exposure", "invert")
+		object.Ignore("style", "interpolation", "intensity", "exposure", "invert")
 		return Height{
 			Source:           HeightImage,
 			Image:            imageio.ParseRef(object.RequiredObject("image"), baseDir),
 			RangeMillimeters: object.Number("rangeMillimeters", 2.0, configjson.NonNegative),
 		}
 	case HeightLuminance:
-		object.Ignore("style", "intensity", "exposure", "image")
+		object.Ignore("style", "interpolation", "intensity", "exposure", "image")
 		if colorSource != ColorImage {
 			object.Problem("source", `"luminance" requires color.source to be "image"`)
 		}
@@ -213,24 +223,26 @@ func parseHeight(object *configjson.Object, colorSource ColorSource, baseDir str
 			Invert:           object.Bool("invert", false),
 		}
 	case HeightStones:
-		object.Ignore("style", "image", "rangeMillimeters", "invert")
+		object.Ignore("style", "interpolation", "image", "rangeMillimeters", "invert")
 		return Height{
 			Source:    HeightStones,
 			Intensity: object.Number("intensity", 1.0, configjson.NonNegative),
 			Exposure:  object.Number("exposure", 0.7, configjson.Between(0, 1)),
 		}
 	case HeightNone:
-		object.Ignore("style", "intensity", "exposure", "image", "rangeMillimeters", "invert")
+		object.Ignore("style", "interpolation", "intensity", "exposure", "image", "rangeMillimeters", "invert")
 		return Height{Source: HeightNone}
 	}
 	object.Ignore("exposure", "image", "rangeMillimeters", "invert")
 	style, _ := object.Enum("style", string(NoiseStandard),
 		string(NoiseSmooth), string(NoiseStandard), string(NoiseAggregate),
 		string(NoiseCoarse), string(NoiseWorn), string(NoiseConcrete))
+	interpolation, _ := object.Enum("interpolation", string(InterpolationLinear), string(InterpolationLinear), string(InterpolationCubic))
 	return Height{
-		Source:    HeightNoise,
-		Style:     NoiseStyle(style),
-		Intensity: object.Number("intensity", 1.0, configjson.NonNegative),
+		Source:        HeightNoise,
+		Style:         NoiseStyle(style),
+		Interpolation: Interpolation(interpolation),
+		Intensity:     object.Number("intensity", 1.0, configjson.NonNegative),
 	}
 }
 

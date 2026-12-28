@@ -23,7 +23,7 @@ var (
 			BrightSpeckAmount: 0.015,
 			DarkSpeckAmount:   0.008,
 		},
-		Height:     surface.Height{Source: surface.HeightNoise, Style: surface.NoiseStandard, Intensity: 1.0},
+		Height:     surface.Height{Source: surface.HeightNoise, Style: surface.NoiseStandard, Interpolation: surface.InterpolationLinear, Intensity: 1.0},
 		Smoothness: surface.Scalar{Source: surface.ScalarProcedural},
 		AO:         surface.Scalar{Source: surface.ScalarProcedural},
 	}

@@ -37,6 +37,26 @@ func flatSurface(brightSpeckAmount, darkSpeckAmount float64) surface.Config {
 	return config
 }
 
+func cubicSurface() surface.Config {
+	config := proceduralSurface()
+	config.Height.Interpolation = surface.InterpolationCubic
+	return config
+}
+
+func tintedSpecks(brightSpeckAmount, darkSpeckAmount, hueVariation float64) surface.Config {
+	config := flatSurface(brightSpeckAmount, darkSpeckAmount)
+	config.Color.SpeckHueVariation = hueVariation
+	return config
+}
+
+func relativeChange(values, original []float32) []float32 {
+	change := make([]float32, len(values))
+	for i, value := range values {
+		change[i] = value/original[i] - 1
+	}
+	return change
+}
+
 func generate(t *testing.T, config surface.Config, seed int32, grid surface.Grid) surface.Channels {
 	t.Helper()
 	channels, failure := surface.Generate(config, seed, grid)
@@ -241,6 +261,101 @@ func TestNoiseStyleSetsTheStrengthOfTheReliefAtFineAndCoarseScales(t *testing.T)
 	}
 }
 
+func TestCubicInterpolationChangesTheHeightButNotTheSmoothnessAndTheAO(t *testing.T) {
+	linear := generate(t, proceduralSurface(), seed, oneMillimeterPixels)
+	cubic := generate(t, cubicSurface(), seed, oneMillimeterPixels)
+
+	if difference := rootMeanSquareDifference(cubic.HeightMillimeters, linear.HeightMillimeters); difference < 0.01 {
+		t.Errorf("the height differs from linear interpolation by %v mm; want at least 0.01", difference)
+	}
+	if !reflect.DeepEqual(cubic.Smoothness, linear.Smoothness) {
+		t.Error("the smoothness changes with the interpolation of the height")
+	}
+	if !reflect.DeepEqual(cubic.AO, linear.AO) {
+		t.Error("the AO changes with the interpolation of the height")
+	}
+}
+
+func largestBend(values []float32, width, firstPixel, pixelsPerGrain int) float64 {
+	largest := 0.0
+	for rowStart := 0; rowStart < len(values); rowStart += width {
+		for start := firstPixel; start+pixelsPerGrain <= width; start += pixelsPerGrain {
+			span := values[rowStart+start:][:pixelsPerGrain]
+			middle := float64(span[pixelsPerGrain/2-1]) + float64(span[pixelsPerGrain/2])
+			ends := float64(span[0]) + float64(span[pixelsPerGrain-1])
+			largest = max(largest, math.Abs(middle-ends)/2)
+		}
+	}
+	return largest
+}
+
+func TestSmoothnessAndAOBendOnlyAtTheCentersOfTheGrains(t *testing.T) {
+	const pixelsPerGrain = 32
+	grid := surface.Grid{Width: 256, Height: 256, SizeU: 0.064, SizeV: 0.064}
+
+	generated := generate(t, proceduralSurface(), seed, grid)
+
+	channels := []struct {
+		name   string
+		values []float32
+	}{
+		{"smoothness", generated.Smoothness},
+		{"AO", generated.AO},
+	}
+	for _, channel := range channels {
+		atCenters := largestBend(channel.values, grid.Width, 0, pixelsPerGrain)
+		betweenCenters := largestBend(channel.values, grid.Width, pixelsPerGrain/2, pixelsPerGrain)
+		if betweenCenters > atCenters/10 {
+			t.Errorf("%s bends by up to %v between the centers of the grains and by up to %v at the centers; want a straight line between the centers", channel.name, betweenCenters, atCenters)
+		}
+	}
+}
+
+func largestChangeOfSlope(values []float32, width, height, stepX, stepY int) float64 {
+	step := stepY*width + stepX
+	largest := 0.0
+	for y := stepY; y < height-stepY; y++ {
+		for x := stepX; x < width-stepX; x++ {
+			i := y*width + x
+			largest = max(largest, math.Abs(float64(values[i+step]-values[i])-float64(values[i]-values[i-step])))
+		}
+	}
+	return largest
+}
+
+func TestCubicInterpolationSpreadsTheChangeOfSlopeOverThePixelsOfAGrain(t *testing.T) {
+	grid := surface.Grid{Width: 256, Height: 256, SizeU: 0.064, SizeV: 0.064}
+	linear := generate(t, proceduralSurface(), seed, grid).HeightMillimeters
+	cubic := generate(t, cubicSurface(), seed, grid).HeightMillimeters
+	tests := []struct {
+		direction    string
+		stepX, stepY int
+	}{
+		{"U", 1, 0},
+		{"V", 0, 1},
+	}
+	for _, test := range tests {
+		atOnce := largestChangeOfSlope(linear, grid.Width, grid.Height, test.stepX, test.stepY)
+		spread := largestChangeOfSlope(cubic, grid.Width, grid.Height, test.stepX, test.stepY)
+		if spread > atOnce/3 {
+			t.Errorf("along %s, the slope changes by up to %v mm between pixels with cubic interpolation and %v mm with linear interpolation; want at most a third", test.direction, spread, atOnce)
+		}
+	}
+}
+
+func TestCubicInterpolationAtTheLeftEdgeDoesNotDependOnTheRightEdge(t *testing.T) {
+	narrow := surface.Grid{Width: 128, Height: 128, SizeU: 0.128, SizeV: 0.128}
+	wide := surface.Grid{Width: 256, Height: 128, SizeU: 0.256, SizeV: 0.128}
+
+	heightOfNarrow := generate(t, cubicSurface(), seed, narrow).HeightMillimeters
+	heightOfWide := generate(t, cubicSurface(), seed, wide).HeightMillimeters
+
+	samePartOfWide := leftHalfOf(leftHalfOf(heightOfWide, wide.Width), narrow.Width)
+	if difference := largestDifference(leftHalfOf(heightOfNarrow, narrow.Width), samePartOfWide); difference > 1e-5 {
+		t.Errorf("the height of the left half differs from the same part of a wider surface by up to %v mm", difference)
+	}
+}
+
 func TestColorIsTheBaseColorShadedByTheHeightAboveItsMean(t *testing.T) {
 	channels := generate(t, proceduralSurface(), seed, tenMillimeterPixels)
 
@@ -288,6 +403,107 @@ func TestSpecksChangeTheBrightnessOfTheGrainsTheyCover(t *testing.T) {
 		if math.Abs(lowest-test.wantLowest) > 1e-5 || math.Abs(highest-test.wantHighest) > 1e-5 {
 			t.Errorf("%s: red ranges from %v to %v; want %v to %v", test.name, lowest, highest, test.wantLowest, test.wantHighest)
 		}
+	}
+}
+
+func TestSpeckHueVariationChangesOnlyTheRedAndTheBlueOfTheSpecks(t *testing.T) {
+	plain := generate(t, tintedSpecks(0.1, 0.1, 0), seed, oneMillimeterPixels)
+	tinted := generate(t, tintedSpecks(0.1, 0.1, 5), seed, oneMillimeterPixels)
+
+	if difference := largestDifference(green(tinted.Color), green(plain.Color)); difference != 0 {
+		t.Errorf("green changes by up to %v; want no change", difference)
+	}
+	if difference := largestDifference(red(tinted.Color), red(plain.Color)); difference < 0.01 {
+		t.Errorf("red changes by at most %v; want a visible change", difference)
+	}
+	if difference := largestDifference(blue(tinted.Color), blue(plain.Color)); difference < 0.01 {
+		t.Errorf("blue changes by at most %v; want a visible change", difference)
+	}
+	for i, color := range plain.Color {
+		if color == baseColor.RGB() && tinted.Color[i] != color {
+			t.Fatalf("color[%d] = %v without a speck; want the base color %v", i, tinted.Color[i], color)
+		}
+	}
+}
+
+func TestSpeckHueVariationShiftsRedAndBlueInOppositeDirectionsUpToTheirLimits(t *testing.T) {
+	grid := surface.Grid{Width: 512, Height: 512, SizeU: 0.256, SizeV: 0.256}
+	const largestRedShift, largestBlueShift = 0.05, 0.07
+	tests := []struct {
+		name                     string
+		brightAmount, darkAmount float64
+	}{
+		{"bright specks", 1, 0},
+		{"dark specks", 0, 1},
+	}
+	for _, test := range tests {
+		plain := generate(t, tintedSpecks(test.brightAmount, test.darkAmount, 0), seed, grid).Color
+		tinted := generate(t, tintedSpecks(test.brightAmount, test.darkAmount, 1), seed, grid).Color
+
+		redShift := relativeChange(linearRed(tinted), linearRed(plain))
+		blueShift := relativeChange(linearBlue(tinted), linearBlue(plain))
+
+		if lowest, highest := rangeOf(redShift); math.Abs(lowest+largestRedShift) > 0.001 || math.Abs(highest-largestRedShift) > 0.001 {
+			t.Errorf("%s: red shifts by %v to %v; want -0.05 to 0.05", test.name, lowest, highest)
+		}
+		if difference := largestDifference(blueShift, scaled(redShift, 0, -largestBlueShift/largestRedShift)); difference > 1e-5 {
+			t.Errorf("%s: blue differs from -1.4 times the shift of red by up to %v", test.name, difference)
+		}
+	}
+}
+
+func TestSpeckHueVariationMultipliesTheShiftOfEachSpeck(t *testing.T) {
+	plain := linearRed(generate(t, tintedSpecks(1, 0, 0), seed, oneMillimeterPixels).Color)
+	unit := relativeChange(linearRed(generate(t, tintedSpecks(1, 0, 1), seed, oneMillimeterPixels).Color), plain)
+	largest := relativeChange(linearRed(generate(t, tintedSpecks(1, 0, 5), seed, oneMillimeterPixels).Color), plain)
+
+	if difference := largestDifference(largest, scaled(unit, 0, 5)); difference > 1e-5 {
+		t.Errorf("the shift of red at a variation of 5 differs from 5 times the shift at 1 by up to %v", difference)
+	}
+}
+
+func TestSpecksHaveEvenlyDistributedHuesOfTheirOwn(t *testing.T) {
+	thousandGrains := surface.Grid{Width: 1024, Height: 1024, SizeU: 0.256, SizeV: 0.256}
+	plain := linearRed(generate(t, tintedSpecks(1, 0, 0), seed, thousandGrains).Color)
+	tinted := linearRed(generate(t, tintedSpecks(1, 0, 1), seed, thousandGrains).Color)
+
+	deviationOfAnEvenDistribution := 0.05 / math.Sqrt(3)
+	if deviation := standardDeviationOf(relativeChange(tinted, plain)); !withinRatio(deviation, deviationOfAnEvenDistribution, 0.05) {
+		t.Errorf("the shift of red deviates by %v; want %v", deviation, deviationOfAnEvenDistribution)
+	}
+}
+
+func TestSpeckHuesCancelOutOnAverage(t *testing.T) {
+	thousandGrains := surface.Grid{Width: 256, Height: 256, SizeU: 0.256, SizeV: 0.256}
+	tests := []struct {
+		name                     string
+		brightAmount, darkAmount float64
+	}{
+		{"bright specks", 0.5, 0},
+		{"dark specks", 0, 0.5},
+	}
+	for _, test := range tests {
+		plain := linearRed(generate(t, tintedSpecks(test.brightAmount, test.darkAmount, 0), seed, thousandGrains).Color)
+		tinted := linearRed(generate(t, tintedSpecks(test.brightAmount, test.darkAmount, 1), seed, thousandGrains).Color)
+
+		if mean := meanOf(relativeChange(tinted, plain)); math.Abs(mean) > 0.003 {
+			t.Errorf("%s: red shifts by %v on average; want about 0", test.name, mean)
+		}
+	}
+}
+
+func TestSpeckHuesAreDecidedByTheSeed(t *testing.T) {
+	config := tintedSpecks(1, 0, 1)
+
+	first := generate(t, config, 1, oneMillimeterPixels).Color
+	again := generate(t, config, 1, oneMillimeterPixels).Color
+	second := generate(t, config, 2, oneMillimeterPixels).Color
+
+	if !reflect.DeepEqual(first, again) {
+		t.Error("the color differs between two runs with the same seed")
+	}
+	if reflect.DeepEqual(first, second) {
+		t.Error("the color is the same for different seeds")
 	}
 }
 
@@ -362,11 +578,16 @@ func TestCoarsePixelsAreTheAverageOfTheFinePixelsTheyCover(t *testing.T) {
 	shaded.Color.BrightSpeckAmount = 0.05
 	shaded.Color.DarkSpeckAmount = 0.05
 	flat := flatSurface(0.05, 0.05)
+	tinted := tintedSpecks(0.05, 0.05, 5)
 
 	coarse := generate(t, shaded, seed, tenMillimeterPixels)
 	fine := generate(t, shaded, seed, fineGrid)
+	coarseCubic := generate(t, cubicSurface(), seed, tenMillimeterPixels)
+	fineCubic := generate(t, cubicSurface(), seed, fineGrid)
 	coarseFlat := generate(t, flat, seed, tenMillimeterPixels)
 	fineFlat := generate(t, flat, seed, fineGrid)
+	coarseTinted := generate(t, tinted, seed, tenMillimeterPixels)
+	fineTinted := generate(t, tinted, seed, fineGrid)
 
 	tests := []struct {
 		name         string
@@ -374,9 +595,12 @@ func TestCoarsePixelsAreTheAverageOfTheFinePixelsTheyCover(t *testing.T) {
 		tolerance    float64
 	}{
 		{"height", coarse.HeightMillimeters, fine.HeightMillimeters, 1e-4},
+		{"height of cubic interpolation", coarseCubic.HeightMillimeters, fineCubic.HeightMillimeters, 1e-4},
 		{"smoothness", coarse.Smoothness, fine.Smoothness, 1e-5},
 		{"AO", coarse.AO, fine.AO, 1e-5},
 		{"linear red of specks", linearRed(coarseFlat.Color), linearRed(fineFlat.Color), 1e-5},
+		{"linear red of tinted specks", linearRed(coarseTinted.Color), linearRed(fineTinted.Color), 1e-5},
+		{"linear blue of tinted specks", linearBlue(coarseTinted.Color), linearBlue(fineTinted.Color), 1e-5},
 		{"linear red of specks with shading", linearRed(coarse.Color), linearRed(fine.Color), 0.004},
 	}
 	for _, test := range tests {
@@ -388,17 +612,18 @@ func TestCoarsePixelsAreTheAverageOfTheFinePixelsTheyCover(t *testing.T) {
 }
 
 func TestHeightContinuesAcrossTheTileBoundaryAlongV(t *testing.T) {
-	config := proceduralSurface()
-	config.Height.Style = surface.NoiseSmooth
 	tests := []struct {
-		name string
-		grid surface.Grid
+		name   string
+		config surface.Config
+		grid   surface.Grid
 	}{
-		{"pixels smaller than the grains", surface.Grid{Width: 128, Height: 128, SizeU: 0.256, SizeV: 0.256}},
-		{"pixels of the size of the grains", surface.Grid{Width: 128, Height: 64, SizeU: 1.024, SizeV: 0.512}},
+		{"pixels smaller than the grains", proceduralSurface(), surface.Grid{Width: 128, Height: 128, SizeU: 0.256, SizeV: 0.256}},
+		{"pixels of the size of the grains", proceduralSurface(), surface.Grid{Width: 128, Height: 64, SizeU: 1.024, SizeV: 0.512}},
+		{"cubic interpolation", cubicSurface(), surface.Grid{Width: 128, Height: 128, SizeU: 0.256, SizeV: 0.256}},
 	}
 	for _, test := range tests {
-		height := generate(t, config, seed, test.grid).HeightMillimeters
+		test.config.Height.Style = surface.NoiseSmooth
+		height := generate(t, test.config, seed, test.grid).HeightMillimeters
 
 		width := test.grid.Width
 		firstRow, secondRow, lastRow := height[:width], height[width:2*width], height[len(height)-width:]
@@ -422,7 +647,10 @@ func TestTileableSurfaceContinuesAcrossTheTileBoundaryAlongU(t *testing.T) {
 	const width = 128
 	shaded := proceduralSurface()
 	shaded.Height.Style = surface.NoiseSmooth
+	shadedCubic := cubicSurface()
+	shadedCubic.Height.Style = surface.NoiseSmooth
 	specks := flatSurface(0.3, 0.3)
+	tinted := tintedSpecks(1, 0, 5)
 	tests := []struct {
 		name  string
 		sizeU float64
@@ -434,16 +662,20 @@ func TestTileableSurfaceContinuesAcrossTheTileBoundaryAlongU(t *testing.T) {
 	for _, test := range tests {
 		grid := surface.Grid{Width: width, Height: 512, SizeU: test.sizeU, SizeV: 1.024, TileableU: true}
 		relief := generate(t, shaded, seed, grid)
+		cubicRelief := generate(t, shadedCubic, seed, grid)
 		speckled := generate(t, specks, seed, grid)
+		speckledWithHues := generate(t, tinted, seed, grid)
 
 		channels := []struct {
 			name   string
 			values []float32
 		}{
 			{"height", relief.HeightMillimeters},
+			{"height of cubic interpolation", cubicRelief.HeightMillimeters},
 			{"smoothness", relief.Smoothness},
 			{"AO", relief.AO},
 			{"red of specks", red(speckled.Color)},
+			{"red of the hues of specks", red(speckledWithHues.Color)},
 		}
 		for _, channel := range channels {
 			acrossBoundary := rootMeanSquareDifferenceOfColumns(channel.values, width, width-1, 0)

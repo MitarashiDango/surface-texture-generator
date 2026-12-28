@@ -47,7 +47,7 @@ func TestParseWithoutSurfaceGeneratesEveryChannel(t *testing.T) {
 			BrightSpeckAmount: 0.015,
 			DarkSpeckAmount:   0.008,
 		},
-		Height:     surface.Height{Source: surface.HeightNoise, Style: surface.NoiseStandard, Intensity: 1.0},
+		Height:     surface.Height{Source: surface.HeightNoise, Style: surface.NoiseStandard, Interpolation: surface.InterpolationLinear, Intensity: 1.0},
 		Smoothness: surface.Scalar{Source: surface.ScalarProcedural},
 		AO:         surface.Scalar{Source: surface.ScalarProcedural},
 	}
@@ -65,8 +65,8 @@ func TestParseWithoutSurfaceGeneratesEveryChannel(t *testing.T) {
 func TestParseProceduralChannelsWithExplicitValues(t *testing.T) {
 	config, problems := parseSurface(t, t.TempDir(), `{
 		"grainMillimeters": 2.5,
-		"color": {"source": "procedural", "baseColor": "#102030", "brightSpeckAmount": 0.4, "darkSpeckAmount": 0.6},
-		"height": {"source": "noise", "style": "concrete", "intensity": 0},
+		"color": {"source": "procedural", "baseColor": "#102030", "brightSpeckAmount": 0.4, "darkSpeckAmount": 0.6, "speckHueVariation": 5},
+		"height": {"source": "noise", "style": "concrete", "interpolation": "cubic", "intensity": 0},
 		"smoothness": {"source": "procedural"},
 		"ao": {"source": "procedural"}
 	}`)
@@ -78,11 +78,23 @@ func TestParseProceduralChannelsWithExplicitValues(t *testing.T) {
 			BaseColor:         srgb.Color{R: 0x10, G: 0x20, B: 0x30},
 			BrightSpeckAmount: 0.4,
 			DarkSpeckAmount:   0.6,
+			SpeckHueVariation: 5,
 		},
-		Height:     surface.Height{Source: surface.HeightNoise, Style: surface.NoiseConcrete, Intensity: 0},
+		Height:     surface.Height{Source: surface.HeightNoise, Style: surface.NoiseConcrete, Interpolation: surface.InterpolationCubic, Intensity: 0},
 		Smoothness: surface.Scalar{Source: surface.ScalarProcedural},
 		AO:         surface.Scalar{Source: surface.ScalarProcedural},
 	}, problems)
+}
+
+func TestParseTreatsLinearInterpolationAndNoHueVariationAsTheDefaults(t *testing.T) {
+	omitted, _ := parseSurface(t, t.TempDir(), `{}`)
+
+	config, problems := parseSurface(t, t.TempDir(), `{
+		"color": {"source": "procedural", "speckHueVariation": 0},
+		"height": {"source": "noise", "interpolation": "linear"}
+	}`)
+
+	assertConfig(t, config, omitted, problems)
 }
 
 func TestParseColorImageDerivesHeightFromLuminanceByDefault(t *testing.T) {
@@ -173,7 +185,7 @@ func TestParseHeightSources(t *testing.T) {
 		{
 			"noise on top of a color image",
 			`{"imageSizeMeters": {"u": 1, "v": 1}, "color": {"source": "image", "image": {"path": "c.png"}}, "height": {"source": "noise"}}`,
-			surface.Height{Source: surface.HeightNoise, Style: surface.NoiseStandard, Intensity: 1.0},
+			surface.Height{Source: surface.HeightNoise, Style: surface.NoiseStandard, Interpolation: surface.InterpolationLinear, Intensity: 1.0},
 		},
 		{
 			"stones with default values",
@@ -250,27 +262,27 @@ func TestParseIgnoresFieldsOfSourcesThatAreNotSelected(t *testing.T) {
 
 	_, problems = parseSurface(t, t.TempDir(), `{
 		"imageSizeMeters": {"u": 1, "v": 1},
-		"color": {"source": "image", "image": {"path": "c.png"}, "baseColor": 5, "brightSpeckAmount": 9, "darkSpeckAmount": 9},
-		"height": {"source": "luminance", "style": "unknown", "intensity": -1, "exposure": 9, "image": 5}
+		"color": {"source": "image", "image": {"path": "c.png"}, "baseColor": 5, "brightSpeckAmount": 9, "darkSpeckAmount": 9, "speckHueVariation": 9},
+		"height": {"source": "luminance", "style": "unknown", "interpolation": "unknown", "intensity": -1, "exposure": 9, "image": 5}
 	}`)
 	if len(problems) != 0 {
 		t.Errorf("problems = %v; want none", problems)
 	}
 
-	_, problems = parseSurface(t, t.TempDir(), `{"height": {"source": "none", "style": 5, "exposure": 9, "rangeMillimeters": -1}}`)
+	_, problems = parseSurface(t, t.TempDir(), `{"height": {"source": "none", "style": 5, "interpolation": 5, "exposure": 9, "rangeMillimeters": -1}}`)
 	if len(problems) != 0 {
 		t.Errorf("problems = %v; want none", problems)
 	}
 
 	_, problems = parseSurface(t, t.TempDir(), `{
 		"imageSizeMeters": {"u": 1, "v": 1},
-		"height": {"source": "image", "image": {"path": "h.png"}, "exposure": 9}
+		"height": {"source": "image", "image": {"path": "h.png"}, "interpolation": "unknown", "exposure": 9}
 	}`)
 	if len(problems) != 0 {
 		t.Errorf("problems = %v; want none", problems)
 	}
 
-	_, problems = parseSurface(t, t.TempDir(), `{"height": {"source": "stones", "style": "unknown", "image": 5, "rangeMillimeters": -1, "invert": "yes"}}`)
+	_, problems = parseSurface(t, t.TempDir(), `{"height": {"source": "stones", "style": "unknown", "interpolation": "unknown", "image": 5, "rangeMillimeters": -1, "invert": "yes"}}`)
 	if len(problems) != 0 {
 		t.Errorf("problems = %v; want none", problems)
 	}
@@ -301,6 +313,9 @@ func TestParseReportsProblems(t *testing.T) {
 		{"bright speck amount above 1", `{"color": {"source": "procedural", "brightSpeckAmount": 1.001, "darkSpeckAmount": 0}}`, []string{"surface.color.brightSpeckAmount"}},
 		{"dark speck amount below 0", `{"color": {"source": "procedural", "darkSpeckAmount": -0.001}}`, []string{"surface.color.darkSpeckAmount"}},
 		{"speck amounts add up to more than 1", `{"color": {"source": "procedural", "brightSpeckAmount": 0.5, "darkSpeckAmount": 0.501}}`, []string{"surface.color.darkSpeckAmount"}},
+		{"speck hue variation below 0", `{"color": {"source": "procedural", "speckHueVariation": -0.001}}`, []string{"surface.color.speckHueVariation"}},
+		{"speck hue variation above 5", `{"color": {"source": "procedural", "speckHueVariation": 5.001}}`, []string{"surface.color.speckHueVariation"}},
+		{"unknown interpolation", `{"height": {"source": "noise", "interpolation": "bspline"}}`, []string{"surface.height.interpolation"}},
 		{"unknown noise style", `{"height": {"source": "noise", "style": "gravel"}}`, []string{"surface.height.style"}},
 		{"negative noise intensity", `{"height": {"source": "noise", "intensity": -0.001}}`, []string{"surface.height.intensity"}},
 		{"negative intensity of stones", `{"height": {"source": "stones", "intensity": -0.001}}`, []string{"surface.height.intensity"}},

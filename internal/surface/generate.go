@@ -69,7 +69,11 @@ func GenerateWithExposureChange(config Config, seed int32, grid Grid, change Exp
 	case HeightNoise:
 		noise := heightNoiseMillimeters(seed, config.Height.Style, config.Height.Intensity, lattice.cellGrid)
 		heightScale := config.GrainMillimeters / DefaultGrainMillimeters
-		channels.HeightMillimeters = scaled(lattice.averageOverPixels(noise, grid), heightScale)
+		averageOverPixels := lattice.averageOverPixels
+		if config.Height.Interpolation == InterpolationCubic {
+			averageOverPixels = lattice.averageCubicOverPixels
+		}
+		channels.HeightMillimeters = scaled(averageOverPixels(noise, grid), heightScale)
 		shadeGain = float32(1 / heightScale)
 	case HeightStones:
 		stones = newStoneChannels(config, seed, grid, change)
@@ -153,18 +157,24 @@ func proceduralColor(config Color, seed int32, lattice grainLattice, grid Grid, 
 	linearBase := base.Linear()
 	linearBright := base.Add(srgb.RGB{R: brightSpeckOffset, G: brightSpeckOffset, B: brightSpeckOffset}).Linear()
 	linearDark := base.Add(srgb.RGB{R: darkSpeckOffset, G: darkSpeckOffset, B: darkSpeckOffset}).Linear()
-	bright, dark := speckCoverage(seed, lattice, grid, config.BrightSpeckAmount, config.DarkSpeckAmount)
+	bright, dark := speckLayers(config, seed, lattice, grid)
+	redShift := float32(redShiftOfHue * config.SpeckHueVariation)
+	blueShift := float32(blueShiftOfHue * config.SpeckHueVariation)
 	meanHeight := mean(heightMillimeters)
 
 	colors := make([]srgb.RGB, grid.Width*grid.Height)
 	parallel.Rows(grid.Height, func(y int) {
 		for i := y * grid.Width; i < (y+1)*grid.Width; i++ {
 			color := base
-			if bright[i] > 0 || dark[i] > 0 {
-				color = linearBase.Scale(1 - bright[i] - dark[i]).
-					Add(linearBright.Scale(bright[i])).
-					Add(linearDark.Scale(dark[i])).
-					SRGB()
+			if bright.coverage[i] > 0 || dark.coverage[i] > 0 {
+				mixed := linearBase.Scale(1 - bright.coverage[i] - dark.coverage[i]).
+					Add(linearBright.Scale(bright.coverage[i])).
+					Add(linearDark.Scale(dark.coverage[i]))
+				if config.SpeckHueVariation > 0 {
+					mixed.R += redShift * (linearBright.R*bright.hueTimesCoverage[i] + linearDark.R*dark.hueTimesCoverage[i])
+					mixed.B += blueShift * (linearBright.B*bright.hueTimesCoverage[i] + linearDark.B*dark.hueTimesCoverage[i])
+				}
+				color = mixed.SRGB()
 			}
 			colors[i] = color.Add(shadePerMillimeter.Scale((heightMillimeters[i] - meanHeight) * shadeGain))
 		}
@@ -180,10 +190,25 @@ func mean(values []float32) float32 {
 	return float32(sum / float64(len(values)))
 }
 
-func speckCoverage(seed int32, lattice grainLattice, grid Grid, brightAmount, darkAmount float64) (bright, dark []float32) {
-	bright = make([]float32, grid.Width*grid.Height)
-	dark = make([]float32, grid.Width*grid.Height)
+type speckLayer struct {
+	coverage         []float32
+	hueTimesCoverage []float32
+}
+
+func newSpeckLayer(pixels int, withHue bool) speckLayer {
+	layer := speckLayer{coverage: make([]float32, pixels)}
+	if withHue {
+		layer.hueTimesCoverage = make([]float32, pixels)
+	}
+	return layer
+}
+
+func speckLayers(config Color, seed int32, lattice grainLattice, grid Grid) (bright, dark speckLayer) {
+	withHue := config.SpeckHueVariation > 0
+	bright = newSpeckLayer(grid.Width*grid.Height, withHue)
+	dark = newSpeckLayer(grid.Width*grid.Height, withHue)
 	kind := newRandomSource(seed, streamSpeckKind)
+	hue := newRandomSource(seed, streamSpeckHue)
 	shiftOfRow := newRandomSource(seed, streamSpeckRowShift)
 	rowStarts := speckRowStarts(newRandomSource(seed, streamSpeckRowHeight), lattice.rows, grid.SizeV)
 
@@ -195,17 +220,17 @@ func speckCoverage(seed int32, lattice grainLattice, grid Grid, brightAmount, da
 			if lattice.tileableU {
 				speckCol = resample.Wrap(col, lattice.cols)
 			}
-			var coverage []float32
+			var layer speckLayer
 			switch selector := kind.uniform(speckCol, row); {
-			case selector < brightAmount:
-				coverage = bright
-			case selector < brightAmount+darkAmount:
-				coverage = dark
+			case selector < config.BrightSpeckAmount:
+				layer = bright
+			case selector < config.BrightSpeckAmount+config.DarkSpeckAmount:
+				layer = dark
 			default:
 				continue
 			}
 			startU := float64(col)*lattice.cellU - shift
-			addCoverage(coverage, grid, startU, startU+lattice.cellU, rowStarts[row], rowStarts[row+1])
+			layer.addSpeck(signed(hue.uniform(speckCol, row)), grid, startU, startU+lattice.cellU, rowStarts[row], rowStarts[row+1])
 		}
 	}
 	return bright, dark
@@ -223,7 +248,7 @@ func speckRowStarts(source randomSource, rows int, sizeV float64) []float64 {
 	return starts
 }
 
-func addCoverage(coverage []float32, grid Grid, startU, endU, startV, endV float64) {
+func (l speckLayer) addSpeck(hue float64, grid Grid, startU, endU, startV, endV float64) {
 	pixelU, pixelV := grid.PixelU(), grid.PixelV()
 	firstX := max(0, int(math.Floor(startU/pixelU)))
 	lastX := min(grid.Width-1, int(math.Floor(endU/pixelU)))
@@ -233,7 +258,10 @@ func addCoverage(coverage []float32, grid Grid, startU, endU, startV, endV float
 		ratioV := overlap(startV, endV, float64(y)*pixelV, float64(y+1)*pixelV) / pixelV
 		for x := firstX; x <= lastX; x++ {
 			ratioU := overlap(startU, endU, float64(x)*pixelU, float64(x+1)*pixelU) / pixelU
-			coverage[y*grid.Width+x] += float32(ratioU * ratioV)
+			l.coverage[y*grid.Width+x] += float32(ratioU * ratioV)
+			if l.hueTimesCoverage != nil {
+				l.hueTimesCoverage[y*grid.Width+x] += float32(ratioU * ratioV * hue)
+			}
 		}
 	}
 }

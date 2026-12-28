@@ -21,6 +21,7 @@ const (
 	streamSpeckKind      randomStream = 200
 	streamSpeckRowShift  randomStream = 201
 	streamSpeckRowHeight randomStream = 202
+	streamSpeckHue       randomStream = 203
 	streamCoarseStones   randomStream = 300
 	streamFineStones     randomStream = 301
 	streamUniformGrains  randomStream = 400

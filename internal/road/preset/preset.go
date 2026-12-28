@@ -18,6 +18,7 @@ var names = []string{
 	"mountain-no-overtaking-puddles",
 	"mountain-no-overtaking-peeling",
 	"mountain-no-overtaking-cracks",
+	"mountain-no-overtaking-speck-hue",
 }
 
 func Names() []string {
