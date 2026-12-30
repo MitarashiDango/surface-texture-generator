@@ -112,6 +112,8 @@ func newStoneChannels(config Config, seed int32, grid Grid, change ExposureChang
 	samplesU := samplesPerPixel(grid.PixelU(), model.coarseStones.lattice.cellU)
 	samplesV := samplesPerPixel(grid.PixelV(), model.coarseStones.lattice.cellV)
 	weight := 1 / float32(samplesU*samplesV)
+	columns := precomputeStoneAxis(grid.Width, samplesU, grid.PixelU(), model.column)
+	rows := precomputeStoneAxis(grid.Height, samplesV, grid.PixelV(), model.row)
 
 	pixels := grid.Width * grid.Height
 	height, smoothness, ao := make([]float32, pixels), make([]float32, pixels), make([]float32, pixels)
@@ -125,10 +127,22 @@ func newStoneChannels(config Config, seed int32, grid Grid, change ExposureChang
 			}
 			var sum stoneSample
 			for j := range samplesV {
-				v := (float64(y) + (float64(j)+0.5)/float64(samplesV)) * grid.PixelV()
+				var row *stoneRow
+				if rows != nil {
+					row = &rows[y*samplesV+j]
+				} else {
+					value := rowModel.row(samplePosition(y, j, samplesV, grid.PixelV()))
+					row = &value
+				}
 				for i := range samplesU {
-					u := (float64(x) + (float64(i)+0.5)/float64(samplesU)) * grid.PixelU()
-					sample := rowModel.sampleAt(u, v, exposure)
+					var col *stoneColumn
+					if columns != nil {
+						col = &columns[x*samplesU+i]
+					} else {
+						value := rowModel.column(samplePosition(x, i, samplesU, grid.PixelU()))
+						col = &value
+					}
+					sample := rowModel.sampleAt(col, row, exposure)
 					sum.heightMillimeters += sample.heightMillimeters
 					sum.tone = sum.tone.Add(sample.tone)
 					sum.smoothness += sample.smoothness
@@ -152,6 +166,23 @@ func newStoneChannels(config Config, seed int32, grid Grid, change ExposureChang
 
 func samplesPerPixel(pixelMeters, stoneMeters float64) int {
 	return max(minSamplesPerPixel, int(math.Ceil(pixelMeters/stoneMeters*samplesPerStone-floatingPointErrorMargin)))
+}
+
+func samplePosition(pixel, sample, samples int, pixelMeters float64) float64 {
+	return (float64(pixel) + (float64(sample)+0.5)/float64(samples)) * pixelMeters
+}
+
+func precomputeStoneAxis[T any](pixels, samples int, pixelMeters float64, at func(float64) T) []T {
+	// 面積の上限だけでは細長いタイルのサンプル数を制限できないため、事前計算用の配列を軸ごとに最大 6.5 MiB に抑える。
+	const maxSamples = 65536
+	if samples > maxSamples/pixels {
+		return nil
+	}
+	values := make([]T, pixels*samples)
+	for i := range values {
+		values[i] = at(samplePosition(i/samples, i%samples, samples, pixelMeters))
+	}
+	return values
 }
 
 func colorsWithMean(target srgb.LinearRGB, tones []srgb.LinearRGB, grid Grid) []srgb.RGB {
@@ -205,9 +236,27 @@ func newStoneModel(config Config, seed int32, grid Grid) stoneModel {
 	}
 }
 
-func (m *stoneModel) sampleAt(u, v, exposure float64) stoneSample {
-	sand, _ := m.sand.at(u, v)
-	dust, _ := m.dust.at(u, v)
+type stoneColumn struct {
+	u                          float64
+	sand, dust, outline, drift noiseColumn
+}
+
+type stoneRow struct {
+	v                          float64
+	sand, dust, outline, drift noiseRow
+}
+
+func (m *stoneModel) column(u float64) stoneColumn {
+	return stoneColumn{u, m.sand.column(u), m.dust.column(u), m.outline.column(u), m.drift.column(u)}
+}
+
+func (m *stoneModel) row(v float64) stoneRow {
+	return stoneRow{v, m.sand.row(v), m.dust.row(v), m.outline.row(v), m.drift.row(v)}
+}
+
+func (m *stoneModel) sampleAt(col *stoneColumn, row *stoneRow, exposure float64) stoneSample {
+	sand, _ := interpolateNoise(col.sand, row.sand)
+	dust, _ := interpolateNoise(col.dust, row.dust)
 	tone := float32(binderTone * (1 + sandInBinderTone*sand + dustInBinderTone*dust))
 	binder := stoneSample{
 		heightMillimeters: float32(sandInBinderMillimeters*sand + dustInBinderMillimeters*dust),
@@ -216,10 +265,10 @@ func (m *stoneModel) sampleAt(u, v, exposure float64) stoneSample {
 		ao:                1,
 	}
 
-	shiftU, shiftV := m.outline.at(u, v)
-	driftU, driftV := m.drift.at(u, v)
-	shiftedU := u + (shiftU*largestOutlineShift+driftU*largestDrift)*m.grainMeters
-	shiftedV := v + (shiftV*largestOutlineShift+driftV*largestDrift)*m.grainMeters
+	shiftU, shiftV := interpolateNoise(col.outline, row.outline)
+	driftU, driftV := interpolateNoise(col.drift, row.drift)
+	shiftedU := col.u + (shiftU*largestOutlineShift+driftU*largestDrift)*m.grainMeters
+	shiftedV := row.v + (shiftV*largestOutlineShift+driftV*largestDrift)*m.grainMeters
 	sample, covered := m.cover(binder, &m.coarseStones, shiftedU, shiftedV, dust, exposure)
 	if !covered {
 		sample, _ = m.cover(sample, &m.fineStones, shiftedU, shiftedV, dust, exposure)
@@ -387,17 +436,44 @@ type valueNoise struct {
 }
 
 func (n *valueNoise) at(u, v float64) (first, second float64) {
-	col, ratioU := cellAndEasedRatio(u / n.lattice.cellU)
-	row, ratioV := cellAndEasedRatio(v / n.lattice.cellV)
-	addCorner := func(col, row int, weight float64) {
-		hash := n.source.hash(n.lattice.wrap(col, row))
+	return interpolateNoise(n.column(u), n.row(v))
+}
+
+type noiseColumn struct {
+	left, right columnHash
+	ratio       float64
+}
+
+type noiseRow struct {
+	lower, upper int
+	ratio        float64
+}
+
+func (n *valueNoise) column(u float64) noiseColumn {
+	col, ratio := cellAndEasedRatio(u / n.lattice.cellU)
+	next := col + 1
+	if n.lattice.tileableU {
+		col = resample.Wrap(col, n.lattice.cols)
+		next = resample.Wrap(next, n.lattice.cols)
+	}
+	return noiseColumn{n.source.columnHash(col), n.source.columnHash(next), ratio}
+}
+
+func (n *valueNoise) row(v float64) noiseRow {
+	row, ratio := cellAndEasedRatio(v / n.lattice.cellV)
+	return noiseRow{resample.Wrap(row, n.lattice.rows), resample.Wrap(row+1, n.lattice.rows), ratio}
+}
+
+func interpolateNoise(col noiseColumn, row noiseRow) (first, second float64) {
+	addCorner := func(column columnHash, row int, weight float64) {
+		hash := column.atRow(row)
 		first += float64(uint32(hash)) * weight
 		second += float64(hash>>32) * weight
 	}
-	addCorner(col, row, (1-ratioU)*(1-ratioV))
-	addCorner(col+1, row, ratioU*(1-ratioV))
-	addCorner(col, row+1, (1-ratioU)*ratioV)
-	addCorner(col+1, row+1, ratioU*ratioV)
+	addCorner(col.left, row.lower, (1-col.ratio)*(1-row.ratio))
+	addCorner(col.right, row.lower, col.ratio*(1-row.ratio))
+	addCorner(col.left, row.upper, (1-col.ratio)*row.ratio)
+	addCorner(col.right, row.upper, col.ratio*row.ratio)
 	return first/(1<<31) - 1, second/(1<<31) - 1
 }
 

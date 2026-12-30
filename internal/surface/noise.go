@@ -51,8 +51,17 @@ func (s randomSource) uniform(col, row int) float64 {
 }
 
 func (s randomSource) hash(col, row int) uint64 {
-	hash := mix64(s.key + uint64(uint32(int32(col))))
-	return mix64(hash + uint64(uint32(int32(row))))
+	return s.columnHash(col).atRow(row)
+}
+
+type columnHash uint64
+
+func (s randomSource) columnHash(col int) columnHash {
+	return columnHash(mix64(s.key + uint64(uint32(int32(col)))))
+}
+
+func (h columnHash) atRow(row int) uint64 {
+	return mix64(uint64(h) + uint64(uint32(int32(row))))
 }
 
 func mix64(value uint64) uint64 {
