@@ -33,33 +33,49 @@ func TestWriteMapsLimitsConcurrentConversionsAndWrites(t *testing.T) {
 	})
 }
 
+func startBlockedMapWrites(t *testing.T) (map[mapKind]chan error, <-chan error) {
+	finish := map[mapKind]chan error{mapAlbedo: make(chan error), mapNormal: make(chan error)}
+	result := make(chan error, 1)
+	go func() {
+		result <- writeMapsConcurrently([]mapKind{mapAlbedo, mapNormal, mapAO}, 2, func(kind mapKind) error {
+			done, ok := finish[kind]
+			if !ok {
+				t.Errorf("unexpected write of %s", kind.name)
+				return nil
+			}
+			return <-done
+		})
+	}()
+	synctest.Wait()
+	return finish, result
+}
+
 func TestWriteMapsStopsOnFailureAndReportsTheFirstErrorInMapOrder(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		finishAlbedo := make(chan struct{})
-		albedoError := errors.New("albedo failed")
-		result := make(chan error, 1)
-		go func() {
-			result <- writeMapsConcurrently([]mapKind{mapAlbedo, mapNormal, mapAO}, 2, func(kind mapKind) error {
-				switch kind {
-				case mapAlbedo:
-					<-finishAlbedo
-					return albedoError
-				case mapNormal:
-					return errors.New("normal failed")
-				default:
-					t.Errorf("started %s after a failure", kind.name)
-					return nil
+	albedoError := errors.New("albedo failed")
+	normalError := errors.New("normal failed")
+	tests := []struct {
+		name                      string
+		first, second             mapKind
+		firstErr, secondErr, want error
+	}{
+		{"normal fails then albedo succeeds", mapNormal, mapAlbedo, normalError, nil, normalError},
+		{"normal fails then albedo fails", mapNormal, mapAlbedo, normalError, albedoError, albedoError},
+		{"albedo fails then normal fails", mapAlbedo, mapNormal, albedoError, normalError, albedoError},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				finish, result := startBlockedMapWrites(t)
+				finish[test.first] <- test.firstErr
+				synctest.Wait()
+				if len(result) != 0 {
+					t.Errorf("returned before the %s write finished", test.second.name)
+				}
+				finish[test.second] <- test.secondErr
+				if err := <-result; err != test.want {
+					t.Errorf("error = %v; want %v", err, test.want)
 				}
 			})
-		}()
-
-		synctest.Wait()
-		if len(result) != 0 {
-			t.Error("returned before the albedo write finished")
-		}
-		close(finishAlbedo)
-		if err := <-result; err != albedoError {
-			t.Errorf("error = %v; want %v", err, albedoError)
-		}
-	})
+		})
+	}
 }
