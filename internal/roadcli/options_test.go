@@ -25,6 +25,7 @@ func TestParseOptionsOfGenerateAppliesDefaults(t *testing.T) {
 		width:        1024,
 		height:       1024,
 		maps:         []mapKind{mapAlbedo, mapNormal, mapMetallicSmoothness, mapAO},
+		pngWorkers:   2,
 		normalFormat: "opengl",
 		overwrite:    false,
 	}
@@ -44,6 +45,7 @@ func TestParseOptionsOfGenerateReadsEveryOption(t *testing.T) {
 		"--width", "16",
 		"--height", "8192",
 		"--maps", "occlusion-roughness-metallic,albedo",
+		"--png-workers", "1",
 		"--normal-format", "directx",
 		"--overwrite",
 	})
@@ -55,6 +57,7 @@ func TestParseOptionsOfGenerateReadsEveryOption(t *testing.T) {
 		width:        16,
 		height:       8192,
 		maps:         []mapKind{mapAlbedo, mapORM},
+		pngWorkers:   1,
 		normalFormat: "directx",
 		overwrite:    true,
 	}
@@ -111,12 +114,15 @@ func TestParseOptionsOfGenerateReportsProblems(t *testing.T) {
 		{"map of generate-surface", required("--maps", "detail-albedo"), []string{"--maps"}},
 		{"maps with an empty item", required("--maps", "albedo,"), []string{"--maps"}},
 		{"maps with a space", required("--maps", "albedo, normal"), []string{"--maps"}},
+		{"zero PNG workers", required("--png-workers", "0"), []string{"--png-workers"}},
+		{"negative PNG workers", required("--png-workers", "-1"), []string{"--png-workers"}},
+		{"fractional PNG workers", required("--png-workers", "1.5"), []string{"--png-workers"}},
 		{"unknown normal format", required("--normal-format", "unity"), []string{"--normal-format"}},
 		{"unknown normal format without a normal map", required("--maps", "albedo", "--normal-format", "unity"), []string{"--normal-format"}},
 		{
 			"every problem is reported",
-			[]string{"--name-prefix", "", "--width", "0", "--height", "0", "--maps", "x", "--normal-format", "x"},
-			[]string{"--config", "--height", "--maps", "--name-prefix", "--normal-format", "--out-dir", "--width"},
+			[]string{"--name-prefix", "", "--width", "0", "--height", "0", "--maps", "x", "--png-workers", "x", "--normal-format", "x"},
+			[]string{"--config", "--height", "--maps", "--name-prefix", "--normal-format", "--out-dir", "--png-workers", "--width"},
 		},
 	}
 	for _, test := range tests {

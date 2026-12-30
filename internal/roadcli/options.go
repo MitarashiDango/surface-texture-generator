@@ -43,6 +43,7 @@ type generateOptions struct {
 	width        int
 	height       int
 	maps         []mapKind
+	pngWorkers   int
 	normalFormat string
 	overwrite    bool
 }
@@ -70,6 +71,7 @@ func (c generateCommand) parseOptions(args []string) (options generateOptions, p
 	width := flags.String("width", "1024", "")
 	height := flags.String("height", "1024", "")
 	maps := flags.String("maps", "albedo,normal,metallic-smoothness,ao", "")
+	pngWorkers := flags.String("png-workers", "2", "")
 	flags.StringVar(&options.normalFormat, "normal-format", normalFormatOpenGL, "")
 	flags.BoolVar(&options.overwrite, "overwrite", false, "")
 
@@ -107,6 +109,10 @@ func (c generateCommand) parseOptions(args []string) (options generateOptions, p
 			names[i] = kind.name
 		}
 		add("--maps", "must be a comma-separated list of one or more of: "+strings.Join(names, ", "))
+	}
+	var err error
+	if options.pngWorkers, err = strconv.Atoi(*pngWorkers); err != nil || options.pngWorkers < 1 {
+		add("--png-workers", "must be a positive integer")
 	}
 	if options.normalFormat != normalFormatOpenGL && options.normalFormat != normalFormatDirectX {
 		add("--normal-format", fmt.Sprintf("must be %q or %q", normalFormatOpenGL, normalFormatDirectX))

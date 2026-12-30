@@ -36,6 +36,8 @@ Options for generate and generate-surface:
                             (default "albedo,normal,metallic-smoothness,ao")
                             also: occlusion-roughness-metallic,
                             detail-albedo (generate-surface only)
+  --png-workers <n>         maximum number of maps to convert and save at once
+                            (positive integer, default 2, use 1 for serial output)
   --normal-format <format>  opengl or directx (default "opengl")
   --overwrite               replace existing output files
 `

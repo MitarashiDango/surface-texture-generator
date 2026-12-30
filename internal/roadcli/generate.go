@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sync"
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/configjson"
 	"github.com/MitarashiDango/surface-texture-generator/internal/imageio"
@@ -132,12 +133,41 @@ func writeMaps(channels surface.Channels, options generateOptions, outDir string
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return err
 	}
-	for _, kind := range options.maps {
-		if err := texmap.WritePNG(files[kind.resultKey], buildMap(kind, channels, options.normalFormat)); err != nil {
-			return err
-		}
+	return writeMapsConcurrently(options.maps, options.pngWorkers, func(kind mapKind) error {
+		return texmap.WritePNG(files[kind.resultKey], buildMap(kind, channels, options.normalFormat))
+	})
+}
+
+func writeMapsConcurrently(maps []mapKind, workers int, write func(mapKind) error) error {
+	var group sync.WaitGroup
+	var mu sync.Mutex
+	next, firstFailed := 0, len(maps)
+	var firstErr error
+	for range min(workers, len(maps)) {
+		group.Go(func() {
+			for {
+				mu.Lock()
+				if next == len(maps) || firstErr != nil {
+					mu.Unlock()
+					return
+				}
+				i := next
+				next++
+				mu.Unlock()
+
+				if err := write(maps[i]); err != nil {
+					mu.Lock()
+					if i < firstFailed {
+						firstFailed, firstErr = i, err
+					}
+					mu.Unlock()
+					return
+				}
+			}
+		})
 	}
-	return nil
+	group.Wait()
+	return firstErr
 }
 
 func buildMap(kind mapKind, channels surface.Channels, normalFormat string) *image.NRGBA {
