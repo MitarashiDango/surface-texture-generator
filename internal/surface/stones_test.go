@@ -22,6 +22,27 @@ func stoneSurface() surface.Config {
 	return config
 }
 
+func BenchmarkGenerateStones(b *testing.B) {
+	config := stoneSurface()
+	for _, test := range []struct {
+		name string
+		grid surface.Grid
+	}{
+		{"road/1024x1024", surface.Grid{Width: 1024, Height: 1024, SizeU: 7.95, SizeV: 10}},
+		{"road/2048x2048", surface.Grid{Width: 2048, Height: 2048, SizeU: 7.95, SizeV: 10}},
+		{"tile/1024x1024", surface.Grid{Width: 1024, Height: 1024, SizeU: 1, SizeV: 1, TileableU: true}},
+	} {
+		b.Run(test.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, failure := surface.Generate(config, seed, test.grid); failure != nil {
+					b.Fatal(failure.Cause)
+				}
+			}
+		})
+	}
+}
+
 func ratioOf(a, b []float32) []float32 {
 	result := make([]float32, len(a))
 	for i := range a {

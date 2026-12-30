@@ -51,8 +51,12 @@ func nearestOf(stones []placedStone) nearestStone {
 	}
 }
 
-func largestDifferenceBetween(a, b nearestStone) float64 {
-	return max(math.Abs(a.distanceInside-b.distanceInside), math.Abs(a.fromCenterU-b.fromCenterU), math.Abs(a.fromCenterV-b.fromCenterV))
+func sameNearestStone(a, b nearestStone) bool {
+	const tolerance = 1e-9
+	return a.hash == b.hash &&
+		math.Abs(a.distanceInside-b.distanceInside) <= tolerance &&
+		math.Abs(a.fromCenterU-b.fromCenterU) <= tolerance &&
+		math.Abs(a.fromCenterV-b.fromCenterV) <= tolerance
 }
 
 func TestNearestStoneIsTheNearestOfAllStonesInTheSurroundingCells(t *testing.T) {
@@ -84,10 +88,33 @@ func TestNearestStoneIsTheNearestOfAllStonesInTheSurroundingCells(t *testing.T) 
 				got := layer.nearestStone(u, v, stoneMeters)
 
 				want := nearestOf(stonesInSurroundingCells(&layer, u, v, stoneMeters))
-				if got.hash != want.hash || largestDifferenceBetween(got, want) > 1e-9 {
+				if !sameNearestStone(got, want) {
 					t.Fatalf("%s: the nearest stone at (%v, %v) is %+v; want %+v", test.name, u, v, got, want)
 				}
 			}
+		}
+	}
+}
+
+func TestNearestStoneWhenRevisitingCellsAcrossTileBoundaries(t *testing.T) {
+	const stoneMeters = 0.008
+	layer := stoneLayer{
+		lattice: newGrainLattice(Grid{SizeU: 0.136, SizeV: 0.152, TileableU: true}, 8),
+		source:  newRandomSource(42, streamFineStones),
+		share:   fineStoneShare,
+	}
+	for _, cell := range []struct{ col, row int }{
+		{0, 0}, {0, -1}, {0, 0},
+		{8, 0}, {0, 0}, {0, -8}, {0, 0}, {-8, 8}, {0, 0},
+	} {
+		u := (float64(cell.col) + 0.5) * stoneMeters
+		v := (float64(cell.row) + 0.5) * stoneMeters
+
+		got := layer.nearestStone(u, v, stoneMeters)
+
+		want := nearestOf(stonesInSurroundingCells(&layer, u, v, stoneMeters))
+		if !sameNearestStone(got, want) {
+			t.Fatalf("cell (%d, %d): nearest stone = %+v; want %+v", cell.col, cell.row, got, want)
 		}
 	}
 }
