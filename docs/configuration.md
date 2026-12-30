@@ -71,6 +71,23 @@ roadtex generate --config road.json --out-dir out
 
 例の 7.95 × 10 m の道路を 1024 × 1024 で生成すると、1 ピクセルは約 7.8 × 9.8 mm です。細い線や小さな石を見せるには解像度を上げます。近景の細部のみを補う場合は、[Unity の Detail Maps](unity.md) も利用できます。
 
+## PNG の圧縮レベル
+
+`generate` と `generate-surface` では、`--png-compression` で出力するすべてのマップの圧縮レベルを指定できます。省略時は `default` が適用されます。どの設定でも、PNG を読み込んだときの画素値はアルファチャンネルを含めて同じです。
+
+| 指定値 | 用途 |
+|---|---|
+| `default` | 標準の圧縮設定で保存します。 |
+| `fast` | 圧縮速度を優先します。生成結果を繰り返し確認するときに便利です。 |
+| `best` | 圧縮率を優先します。保存に時間がかかる場合があります。 |
+| `none` | 無圧縮で保存します。通常はファイルサイズが大きくなります。 |
+
+保存時間とファイルサイズは画像の内容や保存先によって変わります。`--png-workers` と併用できます。
+
+```sh
+roadtex generate --config road.json --out-dir preview --png-compression fast --png-workers 2
+```
+
 ## PNG 出力の並列数
 
 `generate` と `generate-surface` では、`--png-workers` に同時に変換・保存するマップの上限を 1 以上の整数で指定します。既定値は 2 です。出力するマップの枚数より大きな値を指定しても、並列数はその枚数までです。

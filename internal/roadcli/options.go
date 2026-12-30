@@ -3,6 +3,7 @@ package roadcli
 import (
 	"flag"
 	"fmt"
+	"image/png"
 	"io"
 	"slices"
 	"strconv"
@@ -37,15 +38,16 @@ var (
 )
 
 type generateOptions struct {
-	configPath   string
-	outDir       string
-	namePrefix   string
-	width        int
-	height       int
-	maps         []mapKind
-	pngWorkers   int
-	normalFormat string
-	overwrite    bool
+	configPath     string
+	outDir         string
+	namePrefix     string
+	width          int
+	height         int
+	maps           []mapKind
+	pngWorkers     int
+	pngCompression png.CompressionLevel
+	normalFormat   string
+	overwrite      bool
 }
 
 func (o generateOptions) generates(kind mapKind) bool {
@@ -72,6 +74,7 @@ func (c generateCommand) parseOptions(args []string) (options generateOptions, p
 	height := flags.String("height", "1024", "")
 	maps := flags.String("maps", "albedo,normal,metallic-smoothness,ao", "")
 	pngWorkers := flags.String("png-workers", "2", "")
+	pngCompression := flags.String("png-compression", "default", "")
 	flags.StringVar(&options.normalFormat, "normal-format", normalFormatOpenGL, "")
 	flags.BoolVar(&options.overwrite, "overwrite", false, "")
 
@@ -113,6 +116,18 @@ func (c generateCommand) parseOptions(args []string) (options generateOptions, p
 	var err error
 	if options.pngWorkers, err = strconv.Atoi(*pngWorkers); err != nil || options.pngWorkers < 1 {
 		add("--png-workers", "must be a positive integer")
+	}
+	switch *pngCompression {
+	case "default":
+		options.pngCompression = png.DefaultCompression
+	case "fast":
+		options.pngCompression = png.BestSpeed
+	case "best":
+		options.pngCompression = png.BestCompression
+	case "none":
+		options.pngCompression = png.NoCompression
+	default:
+		add("--png-compression", `must be "default", "fast", "best" or "none"`)
 	}
 	if options.normalFormat != normalFormatOpenGL && options.normalFormat != normalFormatDirectX {
 		add("--normal-format", fmt.Sprintf("must be %q or %q", normalFormatOpenGL, normalFormatDirectX))

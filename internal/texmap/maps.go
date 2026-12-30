@@ -105,12 +105,13 @@ func OcclusionRoughnessMetallic(channels surface.Channels) *image.NRGBA {
 	})
 }
 
-func WritePNG(path string, m *image.NRGBA) error {
+func WritePNG(path string, m *image.NRGBA, compression png.CompressionLevel) error {
 	file, err := os.Create(path)
 	if err != nil {
 		return err
 	}
-	if err := png.Encode(file, m); err != nil {
+	encoder := png.Encoder{CompressionLevel: compression}
+	if err := encoder.Encode(file, m); err != nil {
 		file.Close()
 		return err
 	}

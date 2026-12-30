@@ -49,7 +49,7 @@ roadtex generate-surface --config ground.json --out-dir ground
 
 ## ドキュメント
 
-- [設定 JSON と道路の構成](docs/configuration.md) では、車線、路肩、区画線の配置や出力解像度の指定方法を説明します。
+- [設定 JSON と道路の構成](docs/configuration.md) では、車線、路肩、区画線の配置や、出力解像度、PNG の圧縮レベルと並列数の指定方法を説明します。
 - [Unity の Detail Maps](docs/unity.md) では、道路に細かな模様を重ねる手順を説明します。
 
 ### 下地の表現

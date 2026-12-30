@@ -1,6 +1,7 @@
 package roadcli
 
 import (
+	"image/png"
 	"reflect"
 	"slices"
 	"testing"
@@ -19,15 +20,16 @@ func TestParseOptionsOfGenerateAppliesDefaults(t *testing.T) {
 	options, problems := generateRoad.parseOptions([]string{"--config", "road.json", "--out-dir", "out"})
 
 	want := generateOptions{
-		configPath:   "road.json",
-		outDir:       "out",
-		namePrefix:   "road",
-		width:        1024,
-		height:       1024,
-		maps:         []mapKind{mapAlbedo, mapNormal, mapMetallicSmoothness, mapAO},
-		pngWorkers:   2,
-		normalFormat: "opengl",
-		overwrite:    false,
+		configPath:     "road.json",
+		outDir:         "out",
+		namePrefix:     "road",
+		width:          1024,
+		height:         1024,
+		maps:           []mapKind{mapAlbedo, mapNormal, mapMetallicSmoothness, mapAO},
+		pngWorkers:     2,
+		pngCompression: png.DefaultCompression,
+		normalFormat:   "opengl",
+		overwrite:      false,
 	}
 	if len(problems) != 0 {
 		t.Fatalf("problems = %v; want none", problems)
@@ -46,20 +48,22 @@ func TestParseOptionsOfGenerateReadsEveryOption(t *testing.T) {
 		"--height", "8192",
 		"--maps", "occlusion-roughness-metallic,albedo",
 		"--png-workers", "1",
+		"--png-compression", "fast",
 		"--normal-format", "directx",
 		"--overwrite",
 	})
 
 	want := generateOptions{
-		configPath:   "-",
-		outDir:       "out",
-		namePrefix:   "asphalt_01",
-		width:        16,
-		height:       8192,
-		maps:         []mapKind{mapAlbedo, mapORM},
-		pngWorkers:   1,
-		normalFormat: "directx",
-		overwrite:    true,
+		configPath:     "-",
+		outDir:         "out",
+		namePrefix:     "asphalt_01",
+		width:          16,
+		height:         8192,
+		maps:           []mapKind{mapAlbedo, mapORM},
+		pngWorkers:     1,
+		pngCompression: png.BestSpeed,
+		normalFormat:   "directx",
+		overwrite:      true,
 	}
 	if len(problems) != 0 {
 		t.Fatalf("problems = %v; want none", problems)
@@ -117,12 +121,18 @@ func TestParseOptionsOfGenerateReportsProblems(t *testing.T) {
 		{"zero PNG workers", required("--png-workers", "0"), []string{"--png-workers"}},
 		{"negative PNG workers", required("--png-workers", "-1"), []string{"--png-workers"}},
 		{"fractional PNG workers", required("--png-workers", "1.5"), []string{"--png-workers"}},
+		{"empty PNG compression", required("--png-compression", ""), []string{"--png-compression"}},
+		{"numeric PNG compression", required("--png-compression", "9"), []string{"--png-compression"}},
+		{"unknown PNG compression", required("--png-compression", "quick"), []string{"--png-compression"}},
+		{"uppercase PNG compression", required("--png-compression", "FAST"), []string{"--png-compression"}},
+		{"PNG compression with a leading space", required("--png-compression", " fast"), []string{"--png-compression"}},
+		{"PNG compression with a trailing space", required("--png-compression", "fast "), []string{"--png-compression"}},
 		{"unknown normal format", required("--normal-format", "unity"), []string{"--normal-format"}},
 		{"unknown normal format without a normal map", required("--maps", "albedo", "--normal-format", "unity"), []string{"--normal-format"}},
 		{
 			"every problem is reported",
-			[]string{"--name-prefix", "", "--width", "0", "--height", "0", "--maps", "x", "--png-workers", "x", "--normal-format", "x"},
-			[]string{"--config", "--height", "--maps", "--name-prefix", "--normal-format", "--out-dir", "--png-workers", "--width"},
+			[]string{"--name-prefix", "", "--width", "0", "--height", "0", "--maps", "x", "--png-workers", "x", "--png-compression", "x", "--normal-format", "x"},
+			[]string{"--config", "--height", "--maps", "--name-prefix", "--normal-format", "--out-dir", "--png-compression", "--png-workers", "--width"},
 		},
 	}
 	for _, test := range tests {
