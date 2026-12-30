@@ -290,6 +290,13 @@ func (l *stoneLayer) nearestStone(u, v, stoneMeters float64) nearestStone {
 	cellU, cellV := l.lattice.cellU/stoneMeters, l.lattice.cellV/stoneMeters
 	centerCol, centerRow := int(math.Floor(u/cellU)), int(math.Floor(v/cellV))
 
+	var fromCellCenterV, leastDistanceV [len(closestCellsFirst)]float64
+	for i, stepRow := range closestCellsFirst {
+		row := centerRow + stepRow
+		fromCellCenterV[i] = v - (float64(row)+0.5)*cellV
+		leastDistanceV[i] = max(math.Abs(fromCellCenterV[i])-largestCenterOffset*cellV, 0)
+	}
+
 	var nearest nearestStone
 	var nearestRadius float64
 	nearestSquared, secondSquared := math.MaxFloat64, math.MaxFloat64
@@ -300,19 +307,16 @@ func (l *stoneLayer) nearestStone(u, v, stoneMeters float64) nearestStone {
 		if leastDistanceU*leastDistanceU >= secondSquared {
 			continue
 		}
-		for _, stepRow := range closestCellsFirst {
-			row := centerRow + stepRow
-			fromCellCenterV := v - (float64(row)+0.5)*cellV
-			leastDistanceV := max(math.Abs(fromCellCenterV)-largestCenterOffset*cellV, 0)
-			if leastDistanceU*leastDistanceU+leastDistanceV*leastDistanceV >= secondSquared {
+		for i, stepRow := range closestCellsFirst {
+			if leastDistanceU*leastDistanceU+leastDistanceV[i]*leastDistanceV[i] >= secondSquared {
 				continue
 			}
-			cell := l.cellAt(col, row)
+			cell := l.cellAt(col, centerRow+stepRow)
 			if !cell.present {
 				continue
 			}
 			fromCenterU := fromCellCenterU - cell.offsetU*cellU
-			fromCenterV := fromCellCenterV - cell.offsetV*cellV
+			fromCenterV := fromCellCenterV[i] - cell.offsetV*cellV
 			squared := fromCenterU*fromCenterU + fromCenterV*fromCenterV
 			if squared < nearestSquared {
 				nearestSquared, secondSquared = squared, nearestSquared

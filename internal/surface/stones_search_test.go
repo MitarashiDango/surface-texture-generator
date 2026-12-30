@@ -96,6 +96,29 @@ func TestNearestStoneIsTheNearestOfAllStonesInTheSurroundingCells(t *testing.T) 
 	}
 }
 
+func TestNearestStonePrefersTheLowerRowWhenAdjacentRowsAreEquidistant(t *testing.T) {
+	const grainMillimeters = 7.8125
+	const stoneMeters = grainMillimeters / 1000
+	const u, v = 0.003420114517211914, 0.003446638584136963
+	layer := stoneLayer{
+		lattice: newGrainLattice(Grid{SizeU: 0.125, SizeV: 0.125, TileableU: true}, grainMillimeters),
+		source:  newRandomSource(160, streamCoarseStones),
+		share:   coarseStoneShare,
+	}
+	lower := layer.source.hash(layer.lattice.wrap(0, -1))
+	upper := layer.source.hash(layer.lattice.wrap(0, 1))
+	stones := stonesInSurroundingCells(&layer, u, v, stoneMeters)
+	slices.SortStableFunc(stones, func(a, b placedStone) int { return cmp.Compare(a.distance, b.distance) })
+	if len(stones) < 2 || stones[0].distance != stones[1].distance || stones[0].hash != lower || stones[1].hash != upper {
+		t.Fatal("expected the stones in (0, -1) and (0, 1) to tie for nearest")
+	}
+
+	got := layer.nearestStone(u, v, stoneMeters)
+	if got.hash != lower {
+		t.Fatalf("nearest stone hash = %d; want %d from (0, -1)", got.hash, lower)
+	}
+}
+
 func TestNearestStoneWhenRevisitingCellsAcrossTileBoundaries(t *testing.T) {
 	const stoneMeters = 0.008
 	layer := stoneLayer{
