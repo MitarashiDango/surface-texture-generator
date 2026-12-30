@@ -143,6 +143,11 @@ func TestUsageErrorsExitWithCode2(t *testing.T) {
 			[]string{"--height", "--width"},
 		},
 		{
+			"generate-surface with zero PNG workers",
+			[]string{"generate-surface", "--config", "-", "--out-dir", "out", "--png-workers", "0"},
+			[]string{"--png-workers"},
+		},
+		{
 			"generate with a positional argument before the options",
 			[]string{"generate", "extra", "--config", "road.json", "--out-dir", "out"},
 			[]string{"arguments"},
@@ -463,20 +468,34 @@ func TestGenerateKeepsAnExistingFileOfAMapThatIsNotRequested(t *testing.T) {
 	}
 }
 
-func TestGenerateWritesTheSameFilesForTheSameInput(t *testing.T) {
-	configPath := writeConfig(t, smallRoadConfig)
-	firstDir, secondDir := t.TempDir(), t.TempDir()
-	const allMaps = "albedo,normal,metallic-smoothness,ao,occlusion-roughness-metallic"
-
-	first := run("", "generate", "--config", configPath, "--out-dir", firstDir, "--width", "32", "--height", "32", "--maps", allMaps)
-	second := run("", "generate", "--config", configPath, "--out-dir", secondDir, "--width", "32", "--height", "32", "--maps", allMaps)
-
-	if first.exitCode != 0 || second.exitCode != 0 {
-		t.Fatalf("exit codes %d and %d, stderr %q and %q; want success", first.exitCode, second.exitCode, first.stderr, second.stderr)
+func TestSerialAndParallelOutputProduceIdenticalPNGs(t *testing.T) {
+	const roadMaps = "albedo,normal,metallic-smoothness,ao,occlusion-roughness-metallic"
+	tests := []struct {
+		command, config, maps, workers string
+		wantFiles                      int
+	}{
+		{"generate", smallRoadConfig, roadMaps, "2", 5},
+		{"generate-surface", `{"schemaVersion": 1}`, roadMaps + ",detail-albedo", "8", 6},
 	}
-	for _, name := range fileNames(t, firstDir) {
-		if readFile(t, filepath.Join(firstDir, name)) != readFile(t, filepath.Join(secondDir, name)) {
-			t.Errorf("%s differs between two runs with the same input", name)
+	for _, test := range tests {
+		generate := func(workers string) string {
+			dir := t.TempDir()
+			got := run(test.config, test.command, "--config", "-", "--out-dir", dir, "--width", "32", "--height", "32",
+				"--maps", test.maps, "--png-workers", workers)
+			if got.exitCode != 0 || got.stderr != "" {
+				t.Fatalf("%s with %s PNG workers: exit code %d, stderr %q", test.command, workers, got.exitCode, got.stderr)
+			}
+			return dir
+		}
+		serial, parallel := generate("1"), generate(test.workers)
+		names := fileNames(t, serial)
+		if got := fileNames(t, parallel); len(names) != test.wantFiles || !slices.Equal(names, got) {
+			t.Fatalf("%s: serial files %v, parallel files %v; want the same %d files", test.command, names, got, test.wantFiles)
+		}
+		for _, name := range names {
+			if readFile(t, filepath.Join(serial, name)) != readFile(t, filepath.Join(parallel, name)) {
+				t.Errorf("%s differs between serial and parallel output", name)
+			}
 		}
 	}
 }
@@ -706,6 +725,20 @@ func TestGenerateFailsWithCode1WhenTheOutputDirectoryCannotBeCreated(t *testing.
 	got := run("", "generate", "--config", configPath, "--out-dir", notADirectory, "--width", "16", "--height", "16")
 
 	assertFailure(t, "output directory that is a file", got, 1, "--out-dir")
+}
+
+func TestGenerateReportsTheFailedPNGWithoutPrintingAResult(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, "road_normal.png"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got := run(smallRoadConfig, "generate", "--config", "-", "--out-dir", dir, "--width", "32", "--height", "32", "--overwrite")
+
+	assertFailure(t, "PNG path that is a directory", got, 1, "--out-dir")
+	if !strings.Contains(got.stderr, "road_normal.png") {
+		t.Errorf("stderr does not name the failed PNG: %s", got.stderr)
+	}
 }
 
 func TestGenerateSurfaceWritesTheRequestedMapsAndPrintsTheResult(t *testing.T) {

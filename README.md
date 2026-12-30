@@ -79,6 +79,12 @@ roadtex generate-surface --config ground.json --out-dir ground
 go test ./...
 ```
 
+PNG への変換と保存にかかる時間を、並列数ごとに同じ条件 (新規作成 1 回、上書き 2 回) で比較できます。
+
+```sh
+go test ./internal/roadcli -run '^$' -bench '^BenchmarkWriteMaps$' -benchtime 3x -benchmem
+```
+
 ## ライセンス
 
 Copyright (c) 2026 MitarashiDango
