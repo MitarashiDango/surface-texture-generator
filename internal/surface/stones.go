@@ -11,6 +11,7 @@ import (
 const (
 	samplesPerStone    = 4
 	minSamplesPerPixel = 2
+	stoneCacheSide     = 8
 
 	fineStoneSize = 1 / 2.6
 	outlineSize   = 0.6
@@ -74,14 +75,22 @@ type stoneModel struct {
 	brightShare, darkShare     float64
 }
 
-// stoneLayer - 石ごとの値は配列に保持せず、セル番号のハッシュ値からサンプルごとに計算する。
-// ※面積の上限 (2000 平方メートル) では石が 2 億個を超え、配列に保持するとメモリー使用量が GB 単位で増えるため。
+// stoneLayer - 面積の上限 (2000 平方メートル) では石が 2 億個を超えるため、全セルの情報を保持するとメモリー使用量が GB 単位で増える。
 type stoneLayer struct {
 	lattice         grainLattice
 	source          randomSource
 	size            float64
 	share           float64
 	riseMillimeters float64
+	cells           [stoneCacheSide][stoneCacheSide]stoneCell
+}
+
+type stoneCell struct {
+	col, row         int
+	valid, present   bool
+	hash             uint64
+	offsetU, offsetV float64
+	radius           float64
 }
 
 type stoneSample struct {
@@ -108,6 +117,7 @@ func newStoneChannels(config Config, seed int32, grid Grid, change ExposureChang
 	height, smoothness, ao := make([]float32, pixels), make([]float32, pixels), make([]float32, pixels)
 	tones := make([]srgb.LinearRGB, pixels)
 	parallel.Rows(grid.Height, func(y int) {
+		rowModel := model
 		for x := range grid.Width {
 			exposure := config.Height.Exposure
 			if change != nil {
@@ -118,7 +128,7 @@ func newStoneChannels(config Config, seed int32, grid Grid, change ExposureChang
 				v := (float64(y) + (float64(j)+0.5)/float64(samplesV)) * grid.PixelV()
 				for i := range samplesU {
 					u := (float64(x) + (float64(i)+0.5)/float64(samplesU)) * grid.PixelU()
-					sample := model.sampleAt(u, v, exposure)
+					sample := rowModel.sampleAt(u, v, exposure)
 					sum.heightMillimeters += sample.heightMillimeters
 					sum.tone = sum.tone.Add(sample.tone)
 					sum.smoothness += sample.smoothness
@@ -255,6 +265,26 @@ type nearestStone struct {
 	fromCenterU, fromCenterV float64
 }
 
+func (l *stoneLayer) cellAt(col, row int) *stoneCell {
+	cell := &l.cells[uint(col)%stoneCacheSide][uint(row)%stoneCacheSide]
+	if cell.valid && cell.col == col && cell.row == row {
+		return cell
+	}
+	hash := l.source.hash(l.lattice.wrap(col, row))
+	offsetU, offsetV, presence, radius := fourFractions(hash)
+	*cell = stoneCell{
+		col:     col,
+		row:     row,
+		valid:   true,
+		present: presence < l.share,
+		hash:    hash,
+		offsetU: signed(offsetU) * largestCenterOffset,
+		offsetV: signed(offsetV) * largestCenterOffset,
+		radius:  smallestRadius + (largestRadius-smallestRadius)*radius,
+	}
+	return cell
+}
+
 func (l *stoneLayer) nearestStone(u, v, stoneMeters float64) nearestStone {
 	u, v = u/stoneMeters, v/stoneMeters
 	cellU, cellV := l.lattice.cellU/stoneMeters, l.lattice.cellV/stoneMeters
@@ -277,18 +307,17 @@ func (l *stoneLayer) nearestStone(u, v, stoneMeters float64) nearestStone {
 			if leastDistanceU*leastDistanceU+leastDistanceV*leastDistanceV >= secondSquared {
 				continue
 			}
-			hash := l.source.hash(l.lattice.wrap(col, row))
-			offsetU, offsetV, presence, radius := fourFractions(hash)
-			if presence >= l.share {
+			cell := l.cellAt(col, row)
+			if !cell.present {
 				continue
 			}
-			fromCenterU := fromCellCenterU - signed(offsetU)*largestCenterOffset*cellU
-			fromCenterV := fromCellCenterV - signed(offsetV)*largestCenterOffset*cellV
+			fromCenterU := fromCellCenterU - cell.offsetU*cellU
+			fromCenterV := fromCellCenterV - cell.offsetV*cellV
 			squared := fromCenterU*fromCenterU + fromCenterV*fromCenterV
 			if squared < nearestSquared {
 				nearestSquared, secondSquared = squared, nearestSquared
-				nearest = nearestStone{hash: hash, fromCenterU: fromCenterU, fromCenterV: fromCenterV}
-				nearestRadius = smallestRadius + (largestRadius-smallestRadius)*radius
+				nearest = nearestStone{hash: cell.hash, fromCenterU: fromCenterU, fromCenterV: fromCenterV}
+				nearestRadius = cell.radius
 			} else if squared < secondSquared {
 				secondSquared = squared
 			}
