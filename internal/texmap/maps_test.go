@@ -6,7 +6,6 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/srgb"
@@ -185,33 +184,48 @@ func TestNormalMeasuresEachSlopeInTheRealSizeOfThePixelAlongItsAxis(t *testing.T
 }
 
 func TestWritePNGKeepsTheColorOfPixelsWithZeroAlpha(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "map.png")
-	written := image.NewNRGBA(image.Rect(0, 0, 2, 1))
-	written.SetNRGBA(0, 0, color.NRGBA{R: 10, G: 20, B: 30, A: 0})
-	written.SetNRGBA(1, 0, color.NRGBA{R: 40, G: 50, B: 60, A: 128})
+	transparent := color.NRGBA{R: 10, G: 20, B: 30, A: 0}
+	translucent := color.NRGBA{R: 40, G: 50, B: 60, A: 128}
+	for _, test := range []struct {
+		name        string
+		compression png.CompressionLevel
+	}{
+		{"default", png.DefaultCompression},
+		{"fast", png.BestSpeed},
+		{"best", png.BestCompression},
+		{"none", png.NoCompression},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "map.png")
+			written := image.NewNRGBA(image.Rect(0, 0, 2, 1))
+			written.SetNRGBA(0, 0, transparent)
+			written.SetNRGBA(1, 0, translucent)
+			if err := texmap.WritePNG(path, written, test.compression); err != nil {
+				t.Fatal(err)
+			}
 
-	if err := texmap.WritePNG(path, written); err != nil {
-		t.Fatal(err)
-	}
-
-	file, err := os.Open(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	read, err := png.Decode(file)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(read, written) {
-		t.Errorf("read %v; want %v", read, written)
+			file, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer file.Close()
+			read, err := png.Decode(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if read.Bounds() != written.Bounds() {
+				t.Fatalf("bounds = %v; want %v", read.Bounds(), written.Bounds())
+			}
+			assertPixel(t, "transparent", read, 0, 0, transparent)
+			assertPixel(t, "translucent", read, 1, 0, translucent)
+		})
 	}
 }
 
 func TestWritePNGFailsWhenTheDirectoryDoesNotExist(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "missing", "map.png")
 
-	err := texmap.WritePNG(path, image.NewNRGBA(image.Rect(0, 0, 1, 1)))
+	err := texmap.WritePNG(path, image.NewNRGBA(image.Rect(0, 0, 1, 1)), png.DefaultCompression)
 
 	if err == nil {
 		t.Error("WritePNG succeeded; want an error")

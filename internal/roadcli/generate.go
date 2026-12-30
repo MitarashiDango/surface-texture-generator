@@ -134,7 +134,8 @@ func writeMaps(channels surface.Channels, options generateOptions, outDir string
 		return err
 	}
 	return writeMapsConcurrently(options.maps, options.pngWorkers, func(kind mapKind) error {
-		return texmap.WritePNG(files[kind.resultKey], buildMap(kind, channels, options.normalFormat))
+		m := buildMap(kind, channels, options.normalFormat)
+		return texmap.WritePNG(files[kind.resultKey], m, options.pngCompression)
 	})
 }
 

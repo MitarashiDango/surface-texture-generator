@@ -38,6 +38,7 @@ Options for generate and generate-surface:
                             detail-albedo (generate-surface only)
   --png-workers <n>         maximum number of maps to convert and save at once
                             (positive integer, default 2, use 1 for serial output)
+  --png-compression <level> default (standard), fast, best or none
   --normal-format <format>  opengl or directx (default "opengl")
   --overwrite               replace existing output files
 `

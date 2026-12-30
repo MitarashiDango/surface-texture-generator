@@ -148,6 +148,11 @@ func TestUsageErrorsExitWithCode2(t *testing.T) {
 			[]string{"--png-workers"},
 		},
 		{
+			"generate-surface with invalid PNG compression",
+			[]string{"generate-surface", "--config", "-", "--out-dir", "out", "--png-compression", "invalid"},
+			[]string{"--png-compression"},
+		},
+		{
 			"generate with a positional argument before the options",
 			[]string{"generate", "extra", "--config", "road.json", "--out-dir", "out"},
 			[]string{"arguments"},
@@ -495,6 +500,63 @@ func TestSerialAndParallelOutputProduceIdenticalPNGs(t *testing.T) {
 		for _, name := range names {
 			if readFile(t, filepath.Join(serial, name)) != readFile(t, filepath.Join(parallel, name)) {
 				t.Errorf("%s differs between serial and parallel output", name)
+			}
+		}
+	}
+}
+
+func TestPNGCompressionAppliesToEveryMapWithoutChangingPixels(t *testing.T) {
+	const maps = "albedo,normal,metallic-smoothness,ao,occlusion-roughness-metallic"
+	for _, test := range []struct {
+		command, config, maps, workers string
+	}{
+		{"generate", smallRoadConfig, maps, "1"},
+		{"generate-surface", `{"schemaVersion": 1}`, maps + ",detail-albedo", "2"},
+	} {
+		dir := t.TempDir()
+		args := []string{test.command, "--config", "-", "--out-dir", dir, "--width", "64", "--height", "48",
+			"--maps", test.maps, "--png-workers", test.workers, "--overwrite"}
+		original := run(test.config, args...)
+		if original.exitCode != 0 || original.stderr != "" {
+			t.Fatalf("%s: %+v", test.command, original)
+		}
+		images := make(map[string]image.Image)
+		for _, name := range fileNames(t, dir) {
+			path := filepath.Join(dir, name)
+			images[path] = readPNG(t, path)
+			var want bytes.Buffer
+			if err := png.Encode(&want, images[path]); err != nil {
+				t.Fatal(err)
+			}
+			if readFile(t, path) != want.String() {
+				t.Errorf("%s differs from png.Encode when compression is omitted", path)
+			}
+		}
+		if want := len(strings.Split(test.maps, ",")); len(images) != want {
+			t.Fatalf("%s wrote %d maps; want %d", test.command, len(images), want)
+		}
+		for _, level := range []struct {
+			name        string
+			compression png.CompressionLevel
+		}{
+			{"fast", png.BestSpeed},
+			{"best", png.BestCompression},
+			{"none", png.NoCompression},
+			{"default", png.DefaultCompression},
+		} {
+			got := run(test.config, append(args, "--png-compression", level.name)...)
+			if got != original {
+				t.Fatalf("%s with %s compression: %+v; want %+v", test.command, level.name, got, original)
+			}
+			encoder := png.Encoder{CompressionLevel: level.compression}
+			for path, img := range images {
+				var want bytes.Buffer
+				if err := encoder.Encode(&want, img); err != nil {
+					t.Fatal(err)
+				}
+				if readFile(t, path) != want.String() {
+					t.Errorf("%s differs from the original pixels encoded with %s compression", path, level.name)
+				}
 			}
 		}
 	}
