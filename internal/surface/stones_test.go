@@ -347,9 +347,9 @@ func TestExposureWearsDownTheHighestStones(t *testing.T) {
 
 func generateWithExposureChange(t *testing.T, config surface.Config, grid surface.Grid, change surface.ExposureChange) surface.Channels {
 	t.Helper()
-	channels, failure := surface.GenerateWithExposureChange(config, seed, grid, change)
+	channels, failure := surface.GenerateBaseWithExposureChange(config, seed, grid, change)
 	if failure != nil {
-		t.Fatalf("GenerateWithExposureChange failed at %s: %v", failure.ConfigPath, failure.Cause)
+		t.Fatalf("GenerateBaseWithExposureChange failed at %s: %v", failure.ConfigPath, failure.Cause)
 	}
 	return channels
 }

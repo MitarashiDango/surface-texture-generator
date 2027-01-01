@@ -118,7 +118,11 @@ func Rows(values []float32, cols int, tapsOfColumns, tapsOfRows [][]Tap) []float
 }
 
 func Wrap(index, count int) int {
-	return ((index % count) + count) % count
+	remainder := index % count
+	if remainder < 0 {
+		remainder += count
+	}
+	return remainder
 }
 
 func Clamp(index, count int) int {

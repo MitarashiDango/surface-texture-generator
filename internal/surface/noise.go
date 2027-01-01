@@ -17,25 +17,27 @@ const (
 type randomStream uint64
 
 const (
-	streamHeightBands    randomStream = 100
-	streamSpeckKind      randomStream = 200
-	streamSpeckRowShift  randomStream = 201
-	streamSpeckRowHeight randomStream = 202
-	streamSpeckHue       randomStream = 203
-	streamCoarseStones   randomStream = 300
-	streamFineStones     randomStream = 301
-	streamUniformGrains  randomStream = 400
-	streamStoneOutline   randomStream = 500
-	streamSand           randomStream = 501
-	streamDust           randomStream = 502
-	streamStoneDrift     randomStream = 503
-	streamSmoothness     randomStream = 600
-	streamAO             randomStream = 700
-	streamVariations     randomStream = 800
-	streamSmoothNoise    randomStream = 900
-	streamUndulation     randomStream = 1000
-	streamPeeling        randomStream = 1100
-	streamCracks         randomStream = 1200
+	streamHeightBands      randomStream = 100
+	streamSpeckKind        randomStream = 200
+	streamSpeckRowShift    randomStream = 201
+	streamSpeckRowHeight   randomStream = 202
+	streamSpeckHue         randomStream = 203
+	streamCoarseStones     randomStream = 300
+	streamFineStones       randomStream = 301
+	streamUniformGrains    randomStream = 400
+	streamStoneOutline     randomStream = 500
+	streamSand             randomStream = 501
+	streamDust             randomStream = 502
+	streamStoneDrift       randomStream = 503
+	streamSmoothness       randomStream = 600
+	streamAO               randomStream = 700
+	streamVariations       randomStream = 800
+	streamSmoothNoise      randomStream = 900
+	streamUndulation       randomStream = 1000
+	streamPeeling          randomStream = 1100
+	streamCracks           randomStream = 1200
+	streamGrooveShared     randomStream = 1300
+	streamGrooveIndividual randomStream = 1301
 )
 
 type randomSource struct {

@@ -18,7 +18,7 @@ const (
 	floatingPointErrorMargin = 1e-9
 )
 
-func CheckWarnings(config Config, layout Layout, widthPixels int) []surface.Warning {
+func CheckWarnings(config Config, layout Layout, widthPixels, heightPixels int) []surface.Warning {
 	tile := config.TileLengthMeters
 	warnings := append([]surface.Warning{}, config.Surface.CheckImageLength(tile)...)
 	pixelsPerMeter := float64(widthPixels) / layout.RoadWidthMeters
@@ -73,5 +73,5 @@ func CheckWarnings(config Config, layout Layout, widthPixels int) []surface.Warn
 			previous = j
 		}
 	}
-	return warnings
+	return append(warnings, config.Surface.Grooving.Warnings(surface.Grid{SizeU: layout.RoadWidthMeters, SizeV: tile, Width: widthPixels, Height: heightPixels})...)
 }

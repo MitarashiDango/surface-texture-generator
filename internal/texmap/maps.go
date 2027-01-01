@@ -62,6 +62,15 @@ func detailComponent(linear, mean float32) float32 {
 	return linear / mean / detailAlbedoMultiplier
 }
 
+func normalSlope(positive, negative, scale float32) float64 {
+	// 通常の高さでは従来の画素値を保つため、単精度であふれる場合だけ倍精度で計算する。
+	slope := float64((positive - negative) * scale)
+	if math.IsInf(slope, 0) {
+		return (float64(positive) - float64(negative)) * float64(scale)
+	}
+	return slope
+}
+
 func Normal(channels surface.Channels, format NormalFormat) *image.NRGBA {
 	width, height := channels.Grid.Width, channels.Grid.Height
 	heightMillimeters := channels.HeightMillimeters
@@ -74,8 +83,8 @@ func Normal(channels surface.Channels, format NormalFormat) *image.NRGBA {
 			left, right = (x+width-1)%width, (x+1)%width
 		}
 		below, above := (row+height-1)%height, (row+1)%height
-		slopeU := float64((heightMillimeters[row*width+right] - heightMillimeters[row*width+left]) * slopePerMillimeterU)
-		slopeV := float64((heightMillimeters[above*width+x] - heightMillimeters[below*width+x]) * slopePerMillimeterV)
+		slopeU := normalSlope(heightMillimeters[row*width+right], heightMillimeters[row*width+left], slopePerMillimeterU)
+		slopeV := normalSlope(heightMillimeters[above*width+x], heightMillimeters[below*width+x], slopePerMillimeterV)
 
 		length := math.Sqrt(slopeU*slopeU + slopeV*slopeV + 1)
 		normalU, normalV, normalUp := -slopeU/length, -slopeV/length, 1/length

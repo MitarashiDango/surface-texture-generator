@@ -49,6 +49,7 @@ func ParseTile(data []byte, baseDir string) (Tile, []configjson.Problem) {
 	problems := doc.Finish()
 	if len(problems) == 0 {
 		problems = tile.Surface.AreaProblems("sizeMeters", "the surface area", tile.SizeMeters.U*tile.SizeMeters.V)
+		problems = append(problems, tile.Surface.Grooving.Problems(Grid{SizeU: tile.SizeMeters.U, SizeV: tile.SizeMeters.V, TileableU: true})...)
 	}
 	return tile, problems
 }
@@ -86,7 +87,7 @@ func (t Tile) Render(widthPixels, heightPixels int) (Channels, *imageio.LoadFail
 	return Generate(fitted, t.Seed, grid)
 }
 
-func (t Tile) CheckWarnings() []Warning {
+func (t Tile) CheckWarnings(width, height int) []Warning {
 	warnings := []Warning{}
 	if t.Surface.UsesImage() {
 		if _, ok := FitToTile(t.Surface.ImageSizeMeters.U, t.SizeMeters.U); !ok {
@@ -97,7 +98,8 @@ func (t Tile) CheckWarnings() []Warning {
 			})
 		}
 	}
-	return append(warnings, t.Surface.CheckImageLength(t.SizeMeters.V)...)
+	warnings = append(warnings, t.Surface.CheckImageLength(t.SizeMeters.V)...)
+	return append(warnings, t.Surface.Grooving.Warnings(Grid{SizeU: t.SizeMeters.U, SizeV: t.SizeMeters.V, TileableU: true, Width: width, Height: height})...)
 }
 
 func (c Config) CheckImageLength(tileLengthMeters float64) []Warning {

@@ -271,7 +271,7 @@ func TestPresetsHaveTheDocumentedRoadWidthAndNoWarnings(t *testing.T) {
 		if math.Abs(layout.RoadWidthMeters-test.roadWidthMeters) > 1e-9 {
 			t.Errorf("%s: road width = %v m; want %v m", test.name, layout.RoadWidthMeters, test.roadWidthMeters)
 		}
-		if warnings := road.CheckWarnings(config, layout, 1024); len(warnings) != 0 {
+		if warnings := road.CheckWarnings(config, layout, 1024, 1024); len(warnings) != 0 {
 			t.Errorf("%s: warnings at 1024 px = %v; want none", test.name, warnings)
 		}
 	}
@@ -300,7 +300,7 @@ func TestFourLanePresetNeedsAtLeast214PixelsToKeepItsStrokesTwoPixelsWide(t *tes
 	config := load(t, "four-lane-double-yellow")
 	layout := road.ResolveLayout(config)
 
-	if got := sortedWarningKeys(road.CheckWarnings(config, layout, 214)); len(got) != 0 {
+	if got := sortedWarningKeys(road.CheckWarnings(config, layout, 214, 1024)); len(got) != 0 {
 		t.Errorf("warnings at 214 px = %v; want none", got)
 	}
 
@@ -313,7 +313,7 @@ func TestFourLanePresetNeedsAtLeast214PixelsToKeepItsStrokesTwoPixelsWide(t *tes
 		"stroke-too-thin lines[3].strokes[0]",
 		"stroke-too-thin lines[4].strokes[0]",
 	}
-	if got := sortedWarningKeys(road.CheckWarnings(config, layout, 213)); !reflect.DeepEqual(got, want) {
+	if got := sortedWarningKeys(road.CheckWarnings(config, layout, 213, 1024)); !reflect.DeepEqual(got, want) {
 		t.Errorf("warnings at 213 px = %v; want %v", got, want)
 	}
 }

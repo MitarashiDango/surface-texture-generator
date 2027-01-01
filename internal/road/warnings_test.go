@@ -9,7 +9,7 @@ import (
 )
 
 func warningsOf(config road.Config, widthPixels int) []surface.Warning {
-	return road.CheckWarnings(config, road.ResolveLayout(config), widthPixels)
+	return road.CheckWarnings(config, road.ResolveLayout(config), widthPixels, widthPixels)
 }
 
 func codesAndPaths(warnings []surface.Warning) [][2]string {

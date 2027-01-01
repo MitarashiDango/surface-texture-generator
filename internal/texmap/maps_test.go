@@ -15,6 +15,35 @@ import (
 
 const flatNormal = 128
 
+func TestNormalOfDeepGrooveHasOpposingEdges(t *testing.T) {
+	grid := surface.Grid{Width: 4000, Height: 16, SizeU: 1, SizeV: 1, TileableU: true}
+	g := surface.Grooving{Direction: surface.Longitudinal, WidthMillimeters: 4, DepthMillimeters: 3e38, PitchMillimeters: 25}
+	profile := g.Profile(grid, 42)
+	c := surface.Channels{Grid: grid, HeightMillimeters: make([]float32, grid.Width*grid.Height)}
+	for i := range c.HeightMillimeters {
+		c.HeightMillimeters[i] = -profile.At(i%grid.Width, i/grid.Width).DepthMillimeters
+	}
+	m := texmap.Normal(c, texmap.NormalOpenGL)
+	assertPixel(t, "left", m, 42, 0, color.NRGBA{255, 128, 128, 255})
+	assertPixel(t, "right", m, 57, 0, color.NRGBA{0, 128, 128, 255})
+}
+
+func TestNormalAcrossExtremeHeightDifference(t *testing.T) {
+	c := surface.Channels{
+		Grid:              gridOfMillimeterPixels(1, 4),
+		HeightMillimeters: []float32{2e38, -2e38, -2e38, 2e38},
+	}
+	positive := color.NRGBA{128, 255, 128, 255}
+	negative := color.NRGBA{128, 0, 128, 255}
+	gl := texmap.Normal(c, texmap.NormalOpenGL)
+	dx := texmap.Normal(c, texmap.NormalDirectX)
+	const yOfRow1, yOfRow2 = 2, 1
+	assertPixel(t, "OpenGL falling", gl, 0, yOfRow1, positive)
+	assertPixel(t, "OpenGL rising", gl, 0, yOfRow2, negative)
+	assertPixel(t, "DirectX falling", dx, 0, yOfRow1, negative)
+	assertPixel(t, "DirectX rising", dx, 0, yOfRow2, positive)
+}
+
 func gridOfMillimeterPixels(width, height int) surface.Grid {
 	return surface.Grid{Width: width, Height: height, SizeU: float64(width) * 0.001, SizeV: float64(height) * 0.001}
 }

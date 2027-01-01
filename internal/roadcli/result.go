@@ -46,7 +46,7 @@ func newResult(config road.Config, layout road.Layout, options generateOptions, 
 			Lanes: toResultSpans(layout.Lanes),
 			Lines: make([]resultLine, len(layout.Lines)),
 		},
-		Warnings: road.CheckWarnings(config, layout, options.width),
+		Warnings: road.CheckWarnings(config, layout, options.width, options.height),
 	}
 	if options.generates(mapNormal) {
 		out.NormalFormat = options.normalFormat
@@ -79,7 +79,7 @@ func newSurfaceResult(tile surface.Tile, options generateOptions, files map[stri
 		Height:        options.height,
 		SizeMeters:    resultSize{U: tile.SizeMeters.U, V: tile.SizeMeters.V},
 		Files:         files,
-		Warnings:      tile.CheckWarnings(),
+		Warnings:      tile.CheckWarnings(options.width, options.height),
 	}
 	if options.generates(mapNormal) {
 		out.NormalFormat = options.normalFormat

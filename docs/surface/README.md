@@ -54,6 +54,7 @@ roadtex generate-surface --config ground.json --out-dir out --maps normal,detail
 
 ## 表現を調整する
 
+- [舗装のグルービング (縦溝・横溝)](grooving.md)
 - [画像の継ぎ目](seam-blending.md)
 - [粒の凹凸補間](height-interpolation.md)
 - [粒の色相ばらつき](speck-hue-variation.md)
