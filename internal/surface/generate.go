@@ -36,10 +36,23 @@ type Channels struct {
 type ExposureChange func(x, y int) float64
 
 func Generate(config Config, seed int32, grid Grid) (Channels, *imageio.LoadFailure) {
-	return GenerateWithExposureChange(config, seed, grid, nil)
+	channels, failure := GenerateBaseWithExposureChange(config, seed, grid, nil)
+	if failure != nil || config.Grooving == nil {
+		return channels, failure
+	}
+	profile := config.Grooving.Profile(grid, seed)
+	parallel.Rows(grid.Height, func(y int) {
+		for x := range grid.Width {
+			i := y*grid.Width + x
+			groove := profile.At(x, y)
+			channels.HeightMillimeters[i] -= groove.DepthMillimeters
+			channels.AO[i] *= 1 - groove.Occlusion
+		}
+	})
+	return channels, nil
 }
 
-func GenerateWithExposureChange(config Config, seed int32, grid Grid, change ExposureChange) (Channels, *imageio.LoadFailure) {
+func GenerateBaseWithExposureChange(config Config, seed int32, grid Grid, change ExposureChange) (Channels, *imageio.LoadFailure) {
 	lattice := newGrainLattice(grid, config.GrainMillimeters)
 	files := imageio.NewFiles()
 	placement := &imagePlacement{seamBlend: config.SeamBlend, sizeMeters: config.ImageSizeMeters, grid: grid}

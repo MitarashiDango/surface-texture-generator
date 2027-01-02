@@ -1,10 +1,24 @@
 package resample_test
 
 import (
+	"math"
 	"testing"
 
 	"github.com/MitarashiDango/surface-texture-generator/internal/resample"
 )
+
+func TestWrapLargeCounts(t *testing.T) {
+	for _, tc := range []struct{ index, count, want int }{
+		{750_000_000, 1_500_000_000, 750_000_000},
+		{math.MaxInt - 1, math.MaxInt, math.MaxInt - 1},
+		{math.MinInt, math.MaxInt, math.MaxInt - 1},
+		{math.MaxInt, math.MaxInt, 0},
+	} {
+		if got := resample.Wrap(tc.index, tc.count); got != tc.want {
+			t.Errorf("Wrap(%d, %d) = %d, want %d", tc.index, tc.count, got, tc.want)
+		}
+	}
+}
 
 func unchanged(cell int) int {
 	return cell

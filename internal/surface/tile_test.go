@@ -107,8 +107,8 @@ func TestTileFitsWholeImagesIntoBothSides(t *testing.T) {
 	assertColors(t, channels.Color,
 		gray(0), gray(1), gray(0), gray(1),
 		gray(0), gray(1), gray(0), gray(1))
-	if len(tile.CheckWarnings()) != 0 {
-		t.Errorf("warnings = %v; want none", tile.CheckWarnings())
+	if len(tile.CheckWarnings(1024, 1024)) != 0 {
+		t.Errorf("warnings = %v; want none", tile.CheckWarnings(1024, 1024))
 	}
 }
 
@@ -143,7 +143,7 @@ func TestCheckWarningsReportsImageSizesThatDoNotDivideTheTile(t *testing.T) {
 	}
 	for _, test := range tests {
 		tile := surface.Tile{SizeMeters: surface.SizeUV{U: 1, V: 2}, Surface: surface.Config{ImageSizeMeters: test.size, Color: test.color}}
-		if got := tile.CheckWarnings(); !reflect.DeepEqual(got, test.want) {
+		if got := tile.CheckWarnings(1024, 1024); !reflect.DeepEqual(got, test.want) {
 			t.Errorf("%s: warnings = %v; want %v", test.name, got, test.want)
 		}
 	}

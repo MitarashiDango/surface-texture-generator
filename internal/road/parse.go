@@ -19,8 +19,10 @@ func Parse(data []byte, baseDir string) (Config, []configjson.Problem) {
 	}
 	problems := doc.Finish()
 	if len(problems) == 0 {
-		area := ResolveLayout(config).RoadWidthMeters * config.TileLengthMeters
+		width := ResolveLayout(config).RoadWidthMeters
+		area := width * config.TileLengthMeters
 		problems = config.Surface.AreaProblems("tileLengthMeters", "the road area (road width x tile length)", area)
+		problems = append(problems, config.Surface.Grooving.Problems(surface.Grid{SizeU: width, SizeV: config.TileLengthMeters})...)
 	}
 	return config, problems
 }

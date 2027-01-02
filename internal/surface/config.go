@@ -67,6 +67,7 @@ type Config struct {
 	Height           Height
 	Smoothness       Scalar
 	AO               Scalar
+	Grooving         *Grooving
 	Variations       []Variation
 }
 
@@ -134,6 +135,7 @@ func Parse(object *configjson.Object, baseDir string) Config {
 	config.Height = parseHeight(object.Object("height"), config.Color.Source, baseDir)
 	config.Smoothness = parseScalar(object.Object("smoothness"), baseDir)
 	config.AO = parseScalar(object.Object("ao"), baseDir)
+	config.Grooving = parseGrooving(object.Object("grooving"))
 	config.Variations = parseVariations(object.Array("variations"))
 
 	if !config.UsesImage() {

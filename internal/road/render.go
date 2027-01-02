@@ -20,7 +20,7 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 	if traffic.changesExposure() {
 		exposureChange = func(x, y int) float64 { return traffic.changeAt(x, y).exposure }
 	}
-	channels, failure := surface.GenerateWithExposureChange(surfaceFittedToTile(config), config.Seed, grid, exposureChange)
+	channels, failure := surface.GenerateBaseWithExposureChange(surfaceFittedToTile(config), config.Seed, grid, exposureChange)
 	if failure != nil {
 		return surface.Channels{}, failure
 	}
@@ -38,6 +38,7 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 	leveling := newLeveling(config.Weathering, channels.HeightMillimeters)
 	water := newWater(config.Weathering, channels.HeightMillimeters)
 	cracks := newCracks(config, grid)
+	profile := config.Surface.Grooving.Profile(grid, config.Seed)
 	parallel.Rows(grid.Height, func(y int) {
 		for x, column := range columns {
 			i := y*grid.Width + x
@@ -62,8 +63,12 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 				return groundMillimeters
 			}
 			groundMillimeters := groundWithTireTracksAndUndulation(surfaceMillimeters)
+			var groove surface.Groove
+			if config.Surface.Grooving != nil {
+				groove = profile.At(x, y)
+			}
 			if water != nil {
-				pixel.dampness = water.dampnessAt(groundMillimeters, water.wetness)
+				pixel.dampness = water.dampnessAt(groundMillimeters-groove.DepthMillimeters, water.wetness)
 			}
 			covered := column.cover(channels.Color[i], pixel)
 			channels.Color[i] = covered.color
@@ -73,6 +78,11 @@ func Render(config Config, layout Layout, widthPixels, heightPixels int) (surfac
 				leveledMillimeters, leveledAO := leveling.level(surfaceMillimeters, channels.AO[i], covered.paintCoverage)
 				groundMillimeters = groundWithTireTracksAndUndulation(leveledMillimeters)
 				channels.AO[i] = leveledAO
+			}
+			if config.Surface.Grooving != nil {
+				remaining := 1 - float32(config.Weathering.PaintLeveling)*covered.paintCoverage
+				groundMillimeters -= groove.DepthMillimeters * remaining
+				channels.AO[i] *= 1 - groove.Occlusion*remaining
 			}
 			channels.HeightMillimeters[i] = groundMillimeters + covered.paintMillimeters
 			if cracks != nil {
